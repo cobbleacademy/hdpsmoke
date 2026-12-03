@@ -27,7 +27,8 @@ public record HsmProperties(
         Redis redis,
         DekCache dekCache,
         ClassificationGovernance classificationGovernance,
-        DekNameReservation dekNameReservation
+        DekNameReservation dekNameReservation,
+        DekNameRegistration dekNameRegistration
 ) {
 
     public record Azure(
@@ -212,5 +213,22 @@ public record HsmProperties(
     public record DekNameReservation(
             boolean enforce
     ) {
+    }
+
+    /**
+     * DekNameRegistrationService: must a dek_name be registered (an exact
+     * (app_id, dek_name) kek_registry row) before an app first uses it?
+     * off: no check (behaviour before this setting). shadow (default): an
+     * unregistered first use is logged and audited, and allowed. enforce: it is
+     * refused with 403. Run shadow first, register what it reports, then enforce.
+     */
+    public record DekNameRegistration(
+            Mode mode
+    ) {
+        public enum Mode { OFF, SHADOW, ENFORCE }
+
+        public DekNameRegistration {
+            mode = mode == null ? Mode.SHADOW : mode;
+        }
     }
 }
