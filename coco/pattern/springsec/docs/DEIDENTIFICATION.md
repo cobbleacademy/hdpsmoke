@@ -709,6 +709,10 @@ VALUES ('giftcard-deid-export', 'giftcard-svc', 'giftcards.email', 'decrypt', CU
 - **Name reservation** (`DEK_NAME_RESERVATION_ENFORCE`, off by default)
   rejects a first mint only if *another* app has reserved that exact name
   in `kek_registry`. An app minting its own new name is never blocked.
+- **Name registration** (`DEK_NAME_REGISTRATION_MODE`, `shadow` by default):
+  with `enforce`, the new name must first be registered for this app
+  (`POST /admin/kek-registry` with `dekName`), or the key isn't created
+  (403). See ADMIN_OPERATIONS.md "Only registered `dek_name`s".
 - **Classification governance** (`CLASSIFICATION_GOVERNANCE_ENFORCE`, off
   by default): if the key is issued with a `data_classification` and
   enforcement is on, the `(app_id, classification)` pair must first be

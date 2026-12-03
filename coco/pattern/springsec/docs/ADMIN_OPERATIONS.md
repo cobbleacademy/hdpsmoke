@@ -323,6 +323,47 @@ is only *logged* (shadow mode — a `dek_name_reservation_check`/
 free to mint its own `dek_name` regardless of anyone else's `kek_registry`
 rows; unnamed encrypts have no `dek_name` to reserve.
 
+### Only registered `dek_name`s
+
+Reservation stops an app taking *another app's* name; it doesn't stop an app
+inventing a new one. Without registration, any `dek_name` an app sends gets a
+new DEK under its classification, per-app or legacy default KEK.
+`hsm.dek-name-registration.mode` (env `DEK_NAME_REGISTRATION_MODE`, Helm
+`config.dekNameRegistrationMode`) closes that: before an app uses a `dek_name`
+for the first time (`/encrypt`, `/encrypt/batch`, `/dek/issue`), there must be
+an exact `(app_id, dek_name)` `kek_registry` row for it. The same row picks
+the name's KEK, so registering a name is one call:
+
+```bash
+curl -X POST "https://<host>/api/sensec/hsm/v2/admin/kek-registry" \
+  -H "Authorization: Bearer <manage_kek_registry token>" -H "X-App-ID: <ops app>" \
+  -H "Content-Type: application/json" \
+  -d '{"appId":"payments-svc","dekName":"customers.email","kekName":"kek-payments"}'
+```
+
+| Mode | Unregistered first use |
+|---|---|
+| `off` | allowed, not logged (behaviour before this setting) |
+| `shadow` (default) | allowed; `WARN dek_name_registration_shadow_mode app_id=… dek_name=…` and audit `dek_name_registration_check status=not_registered_shadow_mode` |
+| `enforce` | `403 {"detail":"dek_name '<name>' is not registered for app '<app>' in kek_registry"}`; audit `status=denied`. On `/dek/issue` and the batch endpoints, that item fails and the others go on |
+
+Not checked in any mode: a `dek_name` that already has a DEK (its owner and
+the apps it granted keep using it, even if the row is later removed), and
+calls without a `dek_name`.
+
+Rollout:
+
+1. Deploy with `shadow` (the default). Over a normal traffic window, collect
+   the distinct `(app_id, dek_name)` pairs from the shadow log lines.
+2. Register each legitimate pair with `POST /admin/kek-registry` (choose its
+   KEK deliberately). A pair you don't recognise is the thing this setting exists
+   to stop; ask the app's owner.
+3. Switch to `enforce`, together with `DEK_NAME_RESERVATION_ENFORCE=true`, so
+   a registered name can't also be taken by another app.
+
+Apps that build names at run time (one per table or column, the bulk client's
+`--deid.init-key` names) need each name registered before that run.
+
 **Own scope (`manage_kek_registry`), not `grant`.** Provisioning/reserving a
 `dek_name` is a different power from authorizing cross-app access to a
 `dek_name` that already exists.
