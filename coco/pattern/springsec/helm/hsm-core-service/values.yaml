@@ -72,8 +72,9 @@ service:
 
 # ── Probes & health ────────────────────────────────────────────────────────────
 # Matches AdminController's /admin/health endpoint (com.hsm.encryption.web),
-# mounted under the configured apiV1Prefix -- same path as the Python version,
-# health response shape unchanged.
+# mounted under the configured apiV1Prefix -- same path as the Python version.
+# It returns only {"status":"ok"|"degraded"}, always 200; the details are at
+# /admin/health/details (rotate scope), which probes don't use.
 probes:
   # http — full HTTP health check (default). Verifies the app is genuinely
   #        serving, including Key Vault/DB reachability. Subject to the
@@ -284,7 +285,7 @@ config:
   # KEK expiry check (KekExpiryMonitor): logs kek_expiry_check per KEK in use --
   # INFO ok / WARN expiring (under warnDays) / ERROR expired|disabled|not_yet_valid --
   # ~30s after startup and then on this cron. Read-only, no lock. See
-  # java/docs/KEK_LIFECYCLE.md. /admin/health reports kek_ok whatever this is set to.
+  # java/docs/KEK_LIFECYCLE.md. /admin/health/details reports kek_ok whatever this is set to.
   kekExpiryCheckCron: "0 6 * * *"
   kekExpiryCheckEnabled: "true"
   kekExpiryWarnDays: "30"
