@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Dependency-Check findings reviewed and accepted. Each entry: the CVE, why it doesn't
+     apply here, and an expiry date (until="YYYY-MM-DDZ") so it is looked at again.
+     See java/docs/SECURITY_FINDINGS.md. Empty until a scan produces something to accept. -->
+<suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
+</suppressions>

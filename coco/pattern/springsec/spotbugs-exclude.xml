@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SpotBugs findings reviewed and accepted, each with its reason. The full triage,
+     including the findings deliberately left visible (the SQL ones), is in
+     java/docs/SECURITY_FINDINGS.md. Keep entries narrow: one class, one bug pattern. -->
+<FindBugsFilter>
+    <!-- Records and config beans holding arrays/lists (DTOs, byte[] tokens). Defensive
+         copies would add allocations on the encrypt/decrypt hot path for no gain: these
+         objects never cross a trust boundary inside the JVM. -->
+    <Match>
+        <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+    </Match>
+
+    <!-- Accepts any client certificate at the TLS handshake; identity is the
+         certificate fingerprint, checked per request by MtlsAppIdAuthenticationFilter. -->
+    <Match>
+        <Class name="com.hsm.core.security.PermissiveClientTrustManager"/>
+        <Bug pattern="WEAK_TRUST_MANAGER"/>
+    </Match>
+
+    <!-- Only when SVC_INSECURE_TLS=true (testing), with a warning printed; never set in
+         a deployed config. -->
+    <Match>
+        <Class name="~com\.hsm\.client\.svc\.SvcClient\$.*"/>
+        <Bug pattern="WEAK_TRUST_MANAGER"/>
+    </Match>
+
+    <!-- Password of an in-memory PKCS12 keystore that only carries the mTLS key to the
+         KeyManagerFactory; never written anywhere. -->
+    <Match>
+        <Class name="com.hsm.client.svc.MtlsSupport"/>
+        <Bug pattern="HARD_CODE_PASSWORD"/>
+    </Match>
+
+    <!-- The demo-mode stand-in for Key Vault (DEMO_MODE=true only, off in every chart). -->
+    <Match>
+        <Class name="com.hsm.core.crypto.MockKekClient"/>
+        <Bug pattern="HARD_CODE_KEY"/>
+    </Match>
+
+    <!-- Error bodies written as application/json through Jackson, never HTML. -->
+    <Match>
+        <Or>
+            <Class name="com.hsm.core.security.HsmAccessDeniedHandler"/>
+            <Class name="com.hsm.core.security.HsmAuthenticationEntryPoint"/>
+            <Class name="com.hsm.core.security.JwtAppIdAuthenticationFilter"/>
+            <Class name="com.hsm.core.security.MtlsAppIdAuthenticationFilter"/>
+        </Or>
+        <Bug pattern="XSS_SERVLET"/>
+    </Match>
+
+    <!-- [^.\[\]]+(\[])? has no nested or overlapping quantifier: it runs in linear time. -->
+    <Match>
+        <Class name="com.hsm.client.deidjob.source.JsonRecordSource"/>
+        <Bug pattern="REDOS"/>
+    </Match>
+
+    <!-- Compares a SHA-256 of a source row to detect changes; not a secret, timing
+         reveals nothing. -->
+    <Match>
+        <Class name="com.hsm.edekmigrate.StagingStore"/>
+        <Bug pattern="UNSAFE_HASH_EQUALS"/>
+    </Match>
+</FindBugsFilter>

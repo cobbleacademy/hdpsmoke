@@ -157,4 +157,105 @@
             </plugins>
         </pluginManagement>
     </build>
+
+    <!-- Security scans, before the organization's own SAST/SCA scan (java/docs/SECURITY_FINDINGS.md):
+
+           mvn -Psecurity -DskipTests verify
+
+         Reports per module under target/: spotbugsXml.xml (SpotBugs + FindSecBugs),
+         bom.json / bom.xml (CycloneDX SBOM), dependency-check-report.html (known CVEs).
+         Report-only by default; -Dsecurity.fail=true fails the build on findings
+         (SpotBugs) or on a dependency with CVSS >= 7.
+         Dependency-Check downloads the NVD database on its first run: set NVD_API_KEY
+         (free from nvd.nist.gov) or it is very slow; -Ddependency-check.skip=true skips it. -->
+    <profiles>
+        <profile>
+            <id>security</id>
+            <properties>
+                <security.fail>false</security.fail>
+                <security.fail.cvss>11</security.fail.cvss>
+            </properties>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>com.github.spotbugs</groupId>
+                        <artifactId>spotbugs-maven-plugin</artifactId>
+                        <version>4.10.5.0</version>
+                        <configuration>
+                            <effort>Max</effort>
+                            <threshold>Medium</threshold>
+                            <failOnError>${security.fail}</failOnError>
+                            <excludeFilterFile>${maven.multiModuleProjectDirectory}/spotbugs-exclude.xml</excludeFilterFile>
+                            <plugins>
+                                <plugin>
+                                    <groupId>com.h3xstream.findsecbugs</groupId>
+                                    <artifactId>findsecbugs-plugin</artifactId>
+                                    <version>1.14.0</version>
+                                </plugin>
+                            </plugins>
+                        </configuration>
+                        <executions>
+                            <execution>
+                                <id>spotbugs</id>
+                                <phase>verify</phase>
+                                <goals>
+                                    <goal>check</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.cyclonedx</groupId>
+                        <artifactId>cyclonedx-maven-plugin</artifactId>
+                        <version>2.9.3</version>
+                        <executions>
+                            <execution>
+                                <id>sbom</id>
+                                <phase>verify</phase>
+                                <goals>
+                                    <goal>makeBom</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.owasp</groupId>
+                        <artifactId>dependency-check-maven</artifactId>
+                        <version>13.0.0</version>
+                        <configuration>
+                            <nvdApiKeyEnvironmentVariable>NVD_API_KEY</nvdApiKeyEnvironmentVariable>
+                            <failBuildOnCVSS>${security.fail.cvss}</failBuildOnCVSS>
+                            <formats>
+                                <format>HTML</format>
+                                <format>JSON</format>
+                            </formats>
+                            <suppressionFile>${maven.multiModuleProjectDirectory}/dependency-check-suppressions.xml</suppressionFile>
+                        </configuration>
+                        <executions>
+                            <execution>
+                                <id>cve</id>
+                                <phase>verify</phase>
+                                <goals>
+                                    <goal>check</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+        <!-- -Dsecurity.fail=true also turns this on: fail on a dependency CVE of CVSS 7 or more. -->
+        <profile>
+            <id>security-strict</id>
+            <activation>
+                <property>
+                    <name>security.fail</name>
+                    <value>true</value>
+                </property>
+            </activation>
+            <properties>
+                <security.fail.cvss>7</security.fail.cvss>
+            </properties>
+        </profile>
+    </profiles>
 </project>
