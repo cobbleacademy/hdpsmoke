@@ -22,6 +22,7 @@ import com.hsm.core.dto.GrantListResponse;
 import com.hsm.core.dto.GrantRequest;
 import com.hsm.core.dto.GrantResponse;
 import com.hsm.core.dto.HealthResponse;
+import com.hsm.core.dto.HealthStatus;
 import com.hsm.core.dto.KekRegistryEntryListResponse;
 import com.hsm.core.dto.KekRegistryEntryRequest;
 import com.hsm.core.dto.KekRegistryEntryResponse;
@@ -77,7 +78,8 @@ import java.util.UUID;
  * authorities) is declarative -- see hsm.security.access-rules (application.yml)
  * and com.hsm.core.security.SecurityConfig; a request without the needed
  * authority never reaches these methods. GET /admin/health is intentionally not
- * in the rule set -- it stays public for Kubernetes liveness/readiness probes.
+ * in the rule set -- it stays public for Kubernetes liveness/readiness probes, and so
+ * returns only "ok" or "degraded"; the details are at GET /admin/health/details.
  */
 @RestController
 @Tag(name = "Admin", description = "KEK rotation/rekey, cross-app grants, classifications, kek_registry, app status/keys/mTLS certs, health. See ADMIN_OPERATIONS.md.")
@@ -150,10 +152,24 @@ public class AdminController {
         return rotationService.revertRekey(body.kekName(), "api:" + caller.sub());
     }
 
-    // Public (no token, no X-App-ID): empty requirement overrides the global one in the spec.
-    @SecurityRequirements
+    /**
+     * Public (no token, no X-App-ID) for Kubernetes probes, so only "ok" or "degraded":
+     * which dependency failed and when a KEK expires are for signed-in operators
+     * ({@link #healthDetails()}). Always 200; probes read the status code, not the body.
+     */
+    @SecurityRequirements   // empty requirement overrides the global one in the spec
     @GetMapping({"${hsm.service.api-v1-prefix}/admin/health", "${hsm.service.api-v2-prefix}/admin/health"})
-    public HealthResponse health() {
+    public HealthStatus health() {
+        return new HealthStatus(healthDetails().status());
+    }
+
+    /**
+     * Vault and database reachability and KEK expiry. Needs the rotate or
+     * manage_kek_registry scope (hsm.security.access-rules).
+     */
+    @GetMapping({"${hsm.service.api-v1-prefix}/admin/health/details",
+            "${hsm.service.api-v2-prefix}/admin/health/details"})
+    public HealthResponse healthDetails() {
         boolean vaultOk = false;
         boolean dbOk = false;
         try {
