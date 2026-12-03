@@ -23,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * The generated OpenAPI spec is served only when enabled (demo profile / SPRINGDOC_ENABLED),
  * and when it is, it describes the real wire format: snake_case fields (swagger-core's
  * own mapper would otherwise emit camelCase), no demo-only endpoints, bearer + X-App-ID
- * required everywhere except /admin/health.
+ * required everywhere except /admin/health (status only; the details need a token).
  */
 class OpenApiSpecTest {
 
@@ -82,6 +82,10 @@ class OpenApiSpecTest {
             assertEquals(List.of(Map.of("bearerAuth", List.of(), "appId", List.of())), spec.get("security"));
             Map<String, Object> health = (Map<String, Object>) ((Map<String, Object>) paths.get("/admin/health")).get("get");
             assertEquals(List.of(), health.get("security"), "health is public");
+            assertTrue(String.valueOf(health.get("responses")).contains("HealthStatus"), "public health is status only");
+            Map<String, Object> details = (Map<String, Object>) ((Map<String, Object>) paths.get("/admin/health/details")).get("get");
+            assertEquals(null, details.get("security"), "health details use the global (token) requirement");
+            assertTrue(String.valueOf(details.get("responses")).contains("HealthResponse"));
         }
 
         @Test

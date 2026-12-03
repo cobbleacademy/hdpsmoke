@@ -141,6 +141,8 @@ class ApiV2IntegrationTest {
                 post(V2 + "/admin/rotate-kek", Map.of(), payments()).getStatusCode());
         ResponseEntity<Map> health = rest.getForEntity(V2 + "/admin/health", Map.class);
         assertEquals(HttpStatus.OK, health.getStatusCode(), "health stays public on v2 too");
+        assertEquals(Map.of("status", "ok"), health.getBody(), "public health is status only");
+        assertEquals(HttpStatus.UNAUTHORIZED, rest.getForEntity(V2 + "/admin/health/details", Map.class).getStatusCode());
     }
 
     @Test

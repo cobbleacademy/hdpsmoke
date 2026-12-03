@@ -179,11 +179,26 @@ class EncryptDecryptIntegrationTest {
     }
 
     @Test
-    void healthEndpointIsPublicAndReportsOk() {
+    void healthEndpointIsPublicAndReportsOnlyItsStatus() {
         ResponseEntity<Map> resp = rest.getForEntity("/api/sensec/hsm/v1/admin/health", Map.class);
         assertEquals(HttpStatus.OK, resp.getStatusCode());
-        assertEquals("ok", resp.getBody().get("status"));
-        assertEquals(Boolean.TRUE, resp.getBody().get("db_reachable"));
+        assertEquals(Map.of("status", "ok"), resp.getBody());
+    }
+
+    @Test
+    void healthDetailsNeedAnAdminScope() {
+        String path = "/api/sensec/hsm/v1/admin/health/details";
+        assertEquals(HttpStatus.UNAUTHORIZED, rest.getForEntity(path, Map.class).getStatusCode());
+        assertEquals(HttpStatus.FORBIDDEN, rest.exchange(path, HttpMethod.GET,
+                new HttpEntity<>(headers("demo-token-payments-svc", "payments-svc")), Map.class).getStatusCode());
+
+        ResponseEntity<Map> admin = rest.exchange(path, HttpMethod.GET,
+                new HttpEntity<>(headers("demo-token-ops-admin", "ops-admin")), Map.class);
+        assertEquals(HttpStatus.OK, admin.getStatusCode());
+        assertEquals("ok", admin.getBody().get("status"));
+        assertEquals(Boolean.TRUE, admin.getBody().get("db_reachable"));
+        assertEquals(Boolean.TRUE, admin.getBody().get("vault_reachable"));
+        assertTrue(admin.getBody().containsKey("kek_days_left"));
     }
 
     @Test
