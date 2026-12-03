@@ -159,6 +159,12 @@ class ApiContractBaselineTest {
     }
 
     @Test
+    void adminHealthDetails() throws IOException {
+        check("admin-health-details", rest.exchange(PREFIX + "/admin/health/details", HttpMethod.GET,
+                new HttpEntity<>(auth("ops-admin")), String.class));
+    }
+
+    @Test
     void adminRotateKek() throws IOException {
         encryptToken("contract"); // at least one EDEK, so "results" is non-empty regardless of test order
         check("admin-rotate-kek", post("/admin/rotate-kek", null, auth("ops-admin")));
