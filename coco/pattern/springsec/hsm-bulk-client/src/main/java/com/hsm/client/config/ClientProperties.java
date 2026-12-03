@@ -87,6 +87,10 @@ public record ClientProperties(
         // compatibility while diverging from that vendor's actual SQL behavior). See
         // DbDialect's own javadoc.
         //
+        // <p>Names (schema, table, key-column, columns[], passthrough-columns[],
+        // checkpoint) go into SQL as text, so SqlNames checks each is a plain or quoted
+        // identifier when the job starts; query must be a single SELECT/WITH statement.
+        //
         // <p>query is an alternative to table, meaningful only on source (target is
         // always a real table DbBulkJob writes INSERTs into -- query is simply never
         // read for config.target()). When set, DbBulkJob wraps it as a derived table
