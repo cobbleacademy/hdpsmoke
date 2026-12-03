@@ -88,6 +88,9 @@ public class DbBulkJob {
     private final Map<UUID, OwnedDek> namedColumnDekCache = new ConcurrentHashMap<>();
 
     public DbBulkJob(ClientProperties.Db config, SvcConfig svcConfig, SvcClient svcClient) {
+        // Table, schema and column names go into SQL as text (values are bound):
+        // refuse anything that isn't a plain or quoted identifier before connecting.
+        SqlNames.check(config);
         this.config = config;
         this.svcConfig = svcConfig;
         this.svcClient = svcClient;

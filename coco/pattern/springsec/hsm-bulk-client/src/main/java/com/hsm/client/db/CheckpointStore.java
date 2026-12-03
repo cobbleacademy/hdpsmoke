@@ -32,7 +32,7 @@ class CheckpointStore {
     private final DbDialect dialect;
 
     CheckpointStore(String tableName, DbDialect dialect) {
-        this.tableName = tableName;
+        this.tableName = SqlNames.qualified(tableName, "db.checkpoint.table-name");
         this.dialect = dialect;
     }
 
