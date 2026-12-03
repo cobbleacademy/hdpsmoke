@@ -290,6 +290,17 @@ config:
   kekExpiryCheckEnabled: "true"
   kekExpiryWarnDays: "30"
 
+  # Only registered dek_names (DekNameRegistrationService): before an app first uses a
+  # dek_name, it must have an exact (app_id, dek_name) kek_registry row
+  # (POST /admin/kek-registry), which also picks the name's KEK. Names that already
+  # have a DEK, and calls without a dek_name, are never checked.
+  #   off     no check
+  #   shadow  log dek_name_registration_shadow_mode + audit, allow (default)
+  #   enforce refuse with 403
+  # Run shadow, register every name it reports, then switch to enforce. See
+  # java/docs/ADMIN_OPERATIONS.md "Only registered dek_names".
+  dekNameRegistrationMode: "shadow"
+
   # Rotates named DEKs (edek_records rows with a non-null current_dek_name)
   # once they've been current longer than maxAgeHours. Daily at 03:00.
   namedDekRotationCron: "0 3 * * *"
