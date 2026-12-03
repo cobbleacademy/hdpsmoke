@@ -1124,6 +1124,36 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /admin/health/details:
+    get:
+      tags:
+      - Admin
+      operationId: healthDetails
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+        '401':
+          description: Missing or invalid bearer token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: app_id claim does not match X-App-ID, app unknown or inactive, scope not permitted, or no grant
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Unexpected server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /admin/health:
     get:
       tags:
@@ -1135,7 +1165,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HealthResponse'
+                $ref: '#/components/schemas/HealthStatus'
         '500':
           description: Unexpected server error
           content:
@@ -1463,6 +1493,10 @@ components:
         recordsRotated:
           type: integer
           format: int32
+        status:
+          type: string
+        skipReason:
+          type: string
     RotateKekResponse:
       properties:
         results:
@@ -1681,6 +1715,17 @@ components:
           type: boolean
         dbReachable:
           type: boolean
+        kekOk:
+          type: boolean
+        kekExpiresAt:
+          type: string
+        kekDaysLeft:
+          type: integer
+          format: int64
+    HealthStatus:
+      properties:
+        status:
+          type: string
     GrantListResponse:
       properties:
         grants:

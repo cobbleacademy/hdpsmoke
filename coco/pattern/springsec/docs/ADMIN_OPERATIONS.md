@@ -88,7 +88,8 @@ authority (see `hsm.security.access-rules` in `application.yml`):
 | `POST /admin/rotate-kek` | `rotate` | Trigger routine KEK rotation, grouped by every distinct KEK actually in use (see `CACHING_AND_ROTATION.md`). Optional `?kekName=<name>` sweeps only that KEK (404 if no current EDEK uses it) -- for validating one Key Vault key rotation in isolation |
 | `POST /admin/rekey-kek` | `rotate` | Manually move every current EDEK from one KEK to another (compromise response, key decommissioning — not part of any schedule). Both KEKs must be in this instance's one vault; for another tenant see [`EDEK_TENANT_MIGRATION.md`](EDEK_TENANT_MIGRATION.md) |
 | `POST /admin/rekey-kek/revert` | `rotate` | Undo the most recent rekey into a given KEK (single-level undo) |
-| `GET /admin/health` | none (public) | Vault + DB reachability, KEK expiry (`kek_ok`, `kek_expires_at`, `kek_days_left`; see `KEK_LIFECYCLE.md`) |
+| `GET /admin/health` | none (public) | `status` only: `ok` or `degraded` (Kubernetes probes) |
+| `GET /admin/health/details` | `rotate` or `manage_kek_registry` | Vault + DB reachability, KEK expiry (`kek_ok`, `kek_expires_at`, `kek_days_left`; see `KEK_LIFECYCLE.md`) |
 
 `rotate-kek`, `rekey-kek` and `rekey-kek/revert` share one cross-pod lock with
 the scheduled KEK rotation. While any of them is running — on any pod of

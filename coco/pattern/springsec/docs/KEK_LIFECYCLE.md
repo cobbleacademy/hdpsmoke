@@ -60,7 +60,7 @@ Old versions only unwrap, which expiry doesn't block.
 | KEK rotation, that KEK | **Skipped before any row is touched.** Logs `kek_rotation_target_unusable`. `POST /admin/rotate-kek?kekName=<kek>` returns **409**. A full sweep returns 200 with `status=skipped` for that KEK and rotates the others. |
 | Rekey into that KEK | **409** before any row is touched (`kek_rekey_target_unusable`). |
 | Named-DEK rotation for rows on that KEK | Each row fails and is retried next run. The sweep aborts after 10 consecutive failures. |
-| `/admin/health` | **`status=degraded`, `kek_ok=false`.** Before this change it said `ok`. |
+| `/admin/health` | **`status=degraded`** (and `kek_ok=false` in `/admin/health/details`). Before this change it said `ok`. |
 | Daily expiry check | Logs at **ERROR**: `kek_expiry_check … state=expired`. |
 
 ## 4. Prevent it: Key Vault setup (no code)
@@ -163,7 +163,12 @@ GET. The app needs only the *get* permission, which Crypto User already has.
 | `disabled` | `enabled=false` (decrypt also fails for rows on this version) | **no** |
 | `unknown` | Lookup failed: key deleted, access removed, vault unreachable | — |
 
-### 5.1 `/admin/health`
+### 5.1 `/admin/health` and `/admin/health/details`
+
+The public `GET <prefix>/admin/health` (Kubernetes probes, no token) returns only
+`{"status":"ok"}` or `{"status":"degraded"}`. Which part is degraded is in
+`GET <prefix>/admin/health/details`, which needs a bearer token with the `rotate`
+or `manage_kek_registry` scope and `X-App-ID`:
 
 ```json
 {"status":"ok","vault_reachable":true,"db_reachable":true,
@@ -174,8 +179,7 @@ GET. The app needs only the *get* permission, which Crypto User already has.
   `not_yet_valid` or `unknown`. `status` is then `degraded`.
 - `kek_expires_at` and `kek_days_left` describe the KEK that expires first.
   Both are null when no KEK has an expiry.
-- KEK names are not shown, because the endpoint is public. The daily log line
-  names the KEK.
+- KEK names are not shown in either response. The daily log line names the KEK.
 - The result is cached for `KEK_EXPIRY_CACHE_TTL_SECONDS` (default 900), so
   probes don't call Key Vault for every KEK. A fix (a new version) shows in
   health within that time.
@@ -236,17 +240,18 @@ means the policy did not rotate.
 ### 5.5 Checking it's deployed
 
 A build without this feature returns only `status`, `vault_reachable` and
-`db_reachable` from `/admin/health`.
+`db_reachable` from `/admin/health`, and has no `/admin/health/details`. Builds
+since the health split return only `status` from `/admin/health`.
 
 | Where | Check | Deployed |
 |---|---|---|
-| Running pod | `curl -s https://<host>/api/sensec/hsm/v1/admin/health` | Response includes `kek_ok`, `kek_expires_at`, `kek_days_left` |
+| Running pod | `curl -s https://<host>/api/sensec/hsm/v1/admin/health/details -H "Authorization: Bearer <rotate-scope token>" -H "X-App-ID: <ops app>"` | Response includes `kek_ok`, `kek_expires_at`, `kek_days_left` |
 | hsm-core pod logs (`DEMO_MODE=false`) | `kubectl -n <ns> logs <pod> \| grep kek_expiry` | `kek_expiry_check_scheduler_started` at startup, then about 30s later one `kek_expiry_check` line per KEK and `kek_expiry_check_completed` |
 | Pod env | `kubectl -n <ns> get configmap <release> -o yaml \| grep KEK_EXPIRY` | `KEK_EXPIRY_CHECK_ENABLED=true` (hsm-core) / `false` (hsm-bulk) |
 | Image (distroless, so no shell in the pod) | `docker create --name c <image> && docker cp c:/app/app.jar . && docker rm c`, then `unzip -l app.jar \| grep -E "KekStatus\|KekExpiryMonitor\|KekExpiryCheckScheduler"` | All three classes listed |
 | Source copied to the build side | `grep -n 86_400L java/hsm-core-service/src/main/java/com/hsm/core/crypto/KekStatus.java` | One match. This is the final version; an older copy has `toHours(), 24L`. |
 
-**Health has `kek_ok` but there is no log line.** Either the pod is
+**Health details have `kek_ok` but there is no log line.** Either the pod is
 hsm-bulk, where the check is off by design, or `DEMO_MODE=true`.
 
 **The log line is there but no `kek_expiry_check` lines follow.** Every
@@ -259,7 +264,7 @@ startup check until it finishes. Look for `kek_expiry_check_job_failed` or
 Symptoms:
 
 - Encrypts fail with a 5xx while decrypts work.
-- `kek_ok=false` in health.
+- `status=degraded` in health; `kek_ok=false` in health details.
 - `kek_expiry_check state=expired`.
 - `kek_rotation_target_unusable`.
 
@@ -282,7 +287,7 @@ Steps:
      -H "Authorization: Bearer <rotate-scope token>" -H "X-App-ID: <ops app>"
    ```
 
-4. Health shows `kek_ok=true` within `KEK_EXPIRY_CACHE_TTL_SECONDS`.
+4. Health details show `kek_ok=true` within `KEK_EXPIRY_CACHE_TTL_SECONDS`.
 5. **Find out why the policy didn't rotate:**
    - Is the policy missing (`rotation-policy show`)?
    - Did the policy start after the version was created?

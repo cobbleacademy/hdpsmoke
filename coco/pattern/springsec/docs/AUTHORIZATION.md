@@ -42,7 +42,9 @@ Security Groups today.
 401, with or without a token, so an endpoint added without a rule is never
 served open. Open without a rule (`SecurityConfig.openPaths`):
 
-- `GET <prefix>/admin/health` under both prefixes, for Kubernetes probes;
+- `GET <prefix>/admin/health` under both prefixes, for Kubernetes probes. It returns
+  only `status`; the details (`/admin/health/details`) need the `rotate` or
+  `manage_kek_registry` scope;
 - the API docs and Swagger UI, only while springdoc is enabled (off in production);
 - `<v1 prefix>/demo/**` and the demo UI, only while `demo-mode` is on.
 

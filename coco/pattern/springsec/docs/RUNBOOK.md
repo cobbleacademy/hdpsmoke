@@ -68,7 +68,8 @@ Full background, setup and alerting: [`KEK_LIFECYCLE.md`](KEK_LIFECYCLE.md).
 **Symptoms:**
 
 - Encrypts and `/dek/issue` fail while decrypts still work.
-- `/admin/health` shows `kek_ok=false`, `status=degraded`.
+- `/admin/health` shows `status=degraded`; `/admin/health/details` (rotate scope)
+  shows `kek_ok=false`.
 - Logs show `kek_expiry_check … state=expired|disabled|not_yet_valid`,
   `kek_rotation_target_unusable` or `kek_rotation_job_skipped_keks`.
 - `kek_expiry_check … state=expiring` is the early warning, with days left.
@@ -82,7 +83,7 @@ Full background, setup and alerting: [`KEK_LIFECYCLE.md`](KEK_LIFECYCLE.md).
    latest version.
 3. Run `POST /admin/rotate-kek?kekName=<kek>` to move existing rows onto the
    new version.
-4. Health turns `kek_ok=true` within `KEK_EXPIRY_CACHE_TTL_SECONDS` (900s).
+4. Health details turn `kek_ok=true` within `KEK_EXPIRY_CACHE_TTL_SECONDS` (900s).
 
 **If the version was disabled**, decrypts of rows on it fail too. Re-enable it
 with `az keyvault key set-attributes … --version <v> --enabled true`. Only
