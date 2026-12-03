@@ -37,7 +37,7 @@ import java.util.TreeSet;
  *
  * <p>{@link #refresh()} always asks Key Vault (the daily check);
  * {@link #snapshot()} reuses the last result for hsm.kek-expiry.cache-ttl-seconds
- * (/admin/health, which probes call every few seconds). Neither throws: a KEK whose
+ * (/admin/health and /admin/health/details; probes call the first every few seconds). Neither throws: a KEK whose
  * lookup fails is reported with its error.
  */
 @Service
