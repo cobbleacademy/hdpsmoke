@@ -264,6 +264,15 @@ hsm:
   # minting for the first time.
   dek-name-reservation:
     enforce: ${DEK_NAME_RESERVATION_ENFORCE:false}
+  # Must a dek_name be registered before an app first uses it? Registered = an exact
+  # (app_id, dek_name) kek_registry row (POST /admin/kek-registry), which also picks
+  # its KEK. Checked only when a dek_name is used for the first time (/encrypt,
+  # /encrypt/batch, /dek/issue); names that already have a DEK, and calls without a
+  # dek_name, are never checked. off: no check. shadow: log + audit
+  # dek_name_registration_check status=not_registered_shadow_mode, allow. enforce:
+  # refuse with 403. See DekNameRegistrationService and ADMIN_OPERATIONS.md.
+  dek-name-registration:
+    mode: ${DEK_NAME_REGISTRATION_MODE:shadow}
   redis:
     url: ${REDIS_URL:}
   dek-cache:
