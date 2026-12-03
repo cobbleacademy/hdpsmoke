@@ -38,6 +38,17 @@ decides *what* that app may do.** The resource-path → permission mapping
 (`hsm.security.access-rules`) has no connection to Entra ID App Roles or
 Security Groups today.
 
+**Deny by default.** An endpoint with no `access-rules` entry is refused with
+401, with or without a token, so an endpoint added without a rule is never
+served open. Open without a rule (`SecurityConfig.openPaths`):
+
+- `GET <prefix>/admin/health` under both prefixes, for Kubernetes probes;
+- the API docs and Swagger UI, only while springdoc is enabled (off in production);
+- `<v1 prefix>/demo/**` and the demo UI, only while `demo-mode` is on.
+
+A path nothing serves is still a 404 `{"detail":"Not found"}`.
+`DenyByDefaultTest` checks all of this.
+
 ## 1a. Two authentication mechanisms, one authorization step
 
 Step 1 above (authentication) now has two independent paths into the same
