@@ -45,7 +45,9 @@ public class HsmAccessDeniedHandler implements AccessDeniedHandler {
     public void handle(HttpServletRequest request, HttpServletResponse response, AccessDeniedException accessDeniedException)
             throws IOException {
         List<String> requiredAuthorities = findRequiredAuthorities(request);
-        String requiredLabel = requiredAuthorities.isEmpty() ? "unknown" : requiredAuthorities.get(0);
+        // No rule: the path is refused by SecurityConfig's deny-by-default, whatever the scopes.
+        boolean noRule = requiredAuthorities.isEmpty();
+        String requiredLabel = noRule ? "none" : requiredAuthorities.get(0);
 
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         String appId = null;
@@ -58,11 +60,12 @@ public class HsmAccessDeniedHandler implements AccessDeniedHandler {
         auditLogger.log("access_denied",
                 "app_id", appId, "sub", sub, "path", request.getRequestURI(), "method", request.getMethod(),
                 "required_authorities", requiredAuthorities, "status", "failure",
-                "reason", "scope_not_permitted:" + requiredLabel);
+                "reason", noRule ? "no_access_rule" : "scope_not_permitted:" + requiredLabel);
 
         response.setStatus(HttpServletResponse.SC_FORBIDDEN);
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-        response.getWriter().write(MAPPER.writeValueAsString(Map.of("detail", "Scope '" + requiredLabel + "' not permitted")));
+        response.getWriter().write(MAPPER.writeValueAsString(Map.of("detail",
+                noRule ? "Not permitted" : "Scope '" + requiredLabel + "' not permitted")));
     }
 
     private List<String> findRequiredAuthorities(HttpServletRequest request) {
