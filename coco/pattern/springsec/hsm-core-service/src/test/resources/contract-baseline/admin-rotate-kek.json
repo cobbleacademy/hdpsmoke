@@ -9,7 +9,9 @@
     "results" : [ {
       "kek_name" : "string",
       "new_kek_version" : "string",
-      "records_rotated" : "number"
+      "records_rotated" : "number",
+      "skip_reason" : "null",
+      "status" : "string"
     } ]
   }
 }

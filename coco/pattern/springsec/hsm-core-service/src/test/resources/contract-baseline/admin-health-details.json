@@ -1,0 +1,15 @@
+{
+  "status" : 200,
+  "headers_present" : {
+    "X-Correlation-Id" : true,
+    "Content-Type" : true
+  },
+  "body" : {
+    "db_reachable" : "boolean",
+    "kek_days_left" : "null",
+    "kek_expires_at" : "null",
+    "kek_ok" : "boolean",
+    "status" : "string",
+    "vault_reachable" : "boolean"
+  }
+}
