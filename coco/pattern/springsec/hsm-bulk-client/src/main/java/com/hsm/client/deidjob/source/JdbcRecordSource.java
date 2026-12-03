@@ -1,5 +1,6 @@
 package com.hsm.client.deidjob.source;
 
+import com.hsm.client.db.SqlNames;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.math.BigDecimal;
@@ -59,7 +60,9 @@ public final class JdbcRecordSource implements RecordSource {
         }
         this.jdbc = jdbc;
         // No "AS" before a derived table's alias: Oracle rejects it, the others accept both.
-        this.from = query != null && !query.isBlank() ? "(" + query + ") src" : from;
+        this.from = query != null && !query.isBlank()
+                ? "(" + SqlNames.query(query, "db.source.query") + ") src"
+                : SqlNames.qualified(from, "db.source.table");
         this.keyColumn = keyColumn;
         Map<String, String> byLower = new HashMap<>();
         for (String n : profileNames) {
