@@ -231,7 +231,8 @@ hsm:
   # Checks the latest version of every KEK in use (legacy default, kek_registry,
   # edek_records) for expiry/disabled/not-before -- see KekExpiryMonitor. The check
   # logs one kek_expiry_check line per KEK shortly after startup and then on the cron
-  # (5-field, daily 06:00 by default); /admin/health reports the same, from a cache
+  # (5-field, daily 06:00 by default); /admin/health/details reports the same (the
+  # public /admin/health only its ok or degraded), from a cache
   # refreshed at most every cache-ttl-seconds. Read-only, runs on every pod, no lock.
   kek-expiry:
     cron: ${KEK_EXPIRY_CHECK_CRON:0 6 * * *}
@@ -284,9 +285,11 @@ hsm:
     # Read by both JwtAppIdAuthenticationFilter (which requests need a bearer
     # token at all) and SecurityConfig's authorizeHttpRequests (whether the
     # caller's scopes satisfy this endpoint). Patterns are relative to
-    # EACH of hsm.service.api-v1-prefix and api-v2-prefix. Anything not listed here (GET /admin/health,
-    # /demo/**, the demo UI) stays public -- matches today's behavior; the
-    # health check must stay open for Kubernetes liveness/readiness probes.
+    # EACH of hsm.service.api-v1-prefix and api-v2-prefix. Deny by default: an endpoint
+    # not listed here is refused (401), however it's called. Open without a rule
+    # (SecurityConfig.openPaths): GET /admin/health under both prefixes (Kubernetes
+    # probes; status only), the API docs while springdoc is enabled, and /demo/** plus the demo UI
+    # while demo-mode is on. A path nothing serves is a 404. A new endpoint needs a rule here.
     access-rules:
       - pattern: /encrypt
         methods: [POST]
@@ -362,3 +365,9 @@ hsm:
       - pattern: /admin/kek-registry
         methods: [POST, DELETE, GET]
         authorities: [manage_kek_registry]
+
+      # What the public /admin/health leaves out: vault and DB reachability, and when the
+      # first KEK in use expires. For the operators who rotate or register KEKs.
+      - pattern: /admin/health/details
+        methods: [GET]
+        authorities: [rotate, manage_kek_registry]
