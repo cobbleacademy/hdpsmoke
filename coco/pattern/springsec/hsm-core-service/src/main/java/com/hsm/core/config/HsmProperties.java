@@ -140,7 +140,7 @@ public record HsmProperties(
     /**
      * KEK expiry monitoring (see KekExpiryMonitor). cron/enabled drive the daily
      * kek_expiry_check log; warnDays is how close to expiry a KEK counts as
-     * "expiring"; cacheTtlSeconds is how long /admin/health reuses the last
+     * "expiring"; cacheTtlSeconds is how long /admin/health(/details) reuses the last
      * Key Vault lookup instead of calling Key Vault on every probe.
      */
     public record KekExpiry(
