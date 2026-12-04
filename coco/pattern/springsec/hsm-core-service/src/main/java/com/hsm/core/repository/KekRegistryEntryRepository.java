@@ -12,12 +12,10 @@ public interface KekRegistryEntryRepository extends JpaRepository<KekRegistryEnt
             String appId, String dekName, String dataClassification);
 
     /**
-     * Does a DIFFERENT app already hold an exact-dek_name (tier 1) row for
-     * this dek_name? dataClassification is always passed as KekRegistryEntry.UNSET
-     * here -- only tier-1 rows (dek_name set, classification unset) carry
-     * dek_name-reservation intent; classification/app-default tier rows
-     * (dek_name unset) don't name a specific dek_name at all. See
-     * DekNameReservationService.
+     * Another app's exact-dek_name (tier 1) row for this dek_name, if any:
+     * dataClassification is always KekRegistryEntry.UNSET here. A dek_name can be
+     * registered to one app only -- KekRegistryService.addOrUpdateEntry refuses a
+     * second (409), and DekNameRegistrationService names the holder in its log.
      */
     Optional<KekRegistryEntry> findFirstByDekNameAndDataClassificationAndAppIdNot(
             String dekName, String dataClassification, String appId);
