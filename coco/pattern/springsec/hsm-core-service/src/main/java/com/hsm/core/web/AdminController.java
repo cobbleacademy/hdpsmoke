@@ -324,11 +324,13 @@ public class AdminController {
      * Own scope (manage_kek_registry), not 'grant' -- provisioning/reserving
      * a dek_name is a different power from authorizing cross-app access to
      * one that already exists (same reasoning manage_classifications is kept
-     * separate from grant). Lets an app be onboarded/reserve a dek_name via
-     * API instead of a direct DB write -- see DekNameReservationService and
-     * java/docs/ADMIN_OPERATIONS.md for the phased rollout this feeds.
+     * separate from grant). Lets an app be onboarded/register a dek_name via
+     * API instead of a direct DB write. A dek_name can be registered to one
+     * app only: 409 if another app already holds it. See
+     * DekNameRegistrationService and java/docs/ADMIN_OPERATIONS.md.
      */
     @ApiResponse(responseCode = "201", description = "Created")
+    @ApiResponse(responseCode = "409", description = "The dek_name is already registered to another app")
     @PostMapping({"${hsm.service.api-v1-prefix}/admin/kek-registry", "${hsm.service.api-v2-prefix}/admin/kek-registry"})
     public ResponseEntity<KekRegistryEntryResponse> addKekRegistryEntry(
             @Valid @RequestBody KekRegistryEntryRequest body, @AuthenticationPrincipal AuthenticatedCaller caller) {
