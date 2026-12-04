@@ -50,14 +50,12 @@ public class DekIssueService {
     private final AuditLogger auditLogger;
     private final HsmProperties properties;
     private final ClassificationGovernanceService classificationGovernance;
-    private final DekNameReservationService dekNameReservation;
     private final DekNameRegistrationService dekNameRegistration;
 
     public DekIssueService(KekClient kekClient, KekRegistryService kekRegistryService,
                             EdekRecordRepository edekRecordRepository, AppRegistryService appRegistry,
                             AuditLogger auditLogger, HsmProperties properties,
                             ClassificationGovernanceService classificationGovernance,
-                            DekNameReservationService dekNameReservation,
                             DekNameRegistrationService dekNameRegistration) {
         this.kekClient = kekClient;
         this.kekRegistryService = kekRegistryService;
@@ -66,7 +64,6 @@ public class DekIssueService {
         this.auditLogger = auditLogger;
         this.properties = properties;
         this.classificationGovernance = classificationGovernance;
-        this.dekNameReservation = dekNameReservation;
         this.dekNameRegistration = dekNameRegistration;
     }
 
@@ -167,7 +164,6 @@ public class DekIssueService {
         }
 
         classificationGovernance.checkFirstMintClassification(appId, name, item.dataClassification());
-        dekNameReservation.checkReservation(appId, name);
         dekNameRegistration.checkRegistered(appId, name);
         byte[] dek = DekManager.generateDek();
         UUID edekId = UUID.randomUUID();

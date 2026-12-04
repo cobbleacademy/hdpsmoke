@@ -32,12 +32,12 @@ import java.util.Optional;
  * would break every existing app the moment this table exists, since none of
  * them would have any rows in it yet.
  *
- * <p>KEK selection is this class's only job -- it makes no admission
- * decision itself. A tier-1 (exact dek_name) row separately carries
- * dek_name-reservation intent for a DIFFERENT app's mint attempt; that check
- * lives in DekNameReservationService, not here, and this class never
- * consults another app's rows. See KekRegistryEntry's javadoc for the full
- * ownership/ KEK-selection distinction and why it matters.
+ * <p>Resolution only picks a KEK -- it makes no admission decision. A tier-1
+ * (exact dek_name) row also registers that dek_name to its app: the admin
+ * surface (addOrUpdateEntry) refuses a second app's tier-1 row for the same
+ * dek_name, and DekNameRegistrationService decides whether an app may mint a
+ * name. See KekRegistryEntry's javadoc for the ownership / KEK-selection
+ * distinction.
  */
 @Service
 public class KekRegistryService {
@@ -90,11 +90,12 @@ public class KekRegistryService {
      * the constructor already applies -- lets a caller register a per-app
      * default (both unset), a classification-tier row (dekName unset), or
      * an exact-dek_name (tier 1) row without needing to know the UNSET
-     * sentinel itself. An exact-dek_name row also carries dek_name-reservation
-     * intent once hsm.dek-name-reservation.enforce is on -- see
-     * DekNameReservationService. Idempotent on kekName: re-registering the
-     * same (app_id, dek_name, data_classification) updates kekName in place
-     * rather than erroring.
+     * sentinel itself. An exact-dek_name row registers that dek_name to the
+     * app (see DekNameRegistrationService), so a dek_name can be registered to
+     * one app only: a tier-1 row for a name another app already holds is
+     * refused with 409. Idempotent on kekName: re-registering the same
+     * (app_id, dek_name, data_classification) updates kekName in place rather
+     * than erroring.
      */
     @Transactional
     public KekRegistryEntry addOrUpdateEntry(String appId, String dekName, String dataClassification, String kekName) {
@@ -103,6 +104,14 @@ public class KekRegistryService {
         }
         String normalizedDekName = dekName == null || dekName.isBlank() ? KekRegistryEntry.UNSET : dekName;
         String normalizedClassification = dataClassification == null || dataClassification.isBlank() ? KekRegistryEntry.UNSET : dataClassification;
+
+        if (!KekRegistryEntry.UNSET.equals(normalizedDekName) && KekRegistryEntry.UNSET.equals(normalizedClassification)) {
+            repository.findFirstByDekNameAndDataClassificationAndAppIdNot(normalizedDekName, KekRegistryEntry.UNSET, appId)
+                    .ifPresent(other -> {
+                        throw new ApiException(HttpStatus.CONFLICT, "dek_name '" + normalizedDekName
+                                + "' is already registered to app '" + other.getAppId() + "'");
+                    });
+        }
 
         KekRegistryEntry.Key key = new KekRegistryEntry.Key(appId, normalizedDekName, normalizedClassification);
         KekRegistryEntry existing = repository.findById(key).orElse(null);
