@@ -364,6 +364,36 @@ class EncryptDecryptIntegrationTest {
     }
 
     @Test
+    void aDekNameCanBeRegisteredToOneAppOnly() {
+        HttpHeaders adminHeaders = headers("demo-token-ops-admin", "ops-admin");
+        String name = "http-e2e-kek-registry-one-app";
+
+        ResponseEntity<Map> first = rest.postForEntity("/api/sensec/hsm/v1/admin/kek-registry", new HttpEntity<>(
+                Map.of("app_id", "reporting-app", "dek_name", name, "kek_name", "hsm-master-kek"), adminHeaders), Map.class);
+        assertEquals(HttpStatus.CREATED, first.getStatusCode());
+
+        // The same app again just updates its KEK.
+        ResponseEntity<Map> again = rest.postForEntity("/api/sensec/hsm/v1/admin/kek-registry", new HttpEntity<>(
+                Map.of("app_id", "reporting-app", "dek_name", name, "kek_name", "hsm-master-kek"), adminHeaders), Map.class);
+        assertEquals(HttpStatus.CREATED, again.getStatusCode());
+
+        ResponseEntity<Map> other = rest.postForEntity("/api/sensec/hsm/v1/admin/kek-registry", new HttpEntity<>(
+                Map.of("app_id", "payments-svc", "dek_name", name, "kek_name", "hsm-master-kek"), adminHeaders), Map.class);
+        assertEquals(HttpStatus.CONFLICT, other.getStatusCode());
+        assertEquals("dek_name '" + name + "' is already registered to app 'reporting-app'", other.getBody().get("detail"));
+
+        // A classification-tier row names no dek_name, so two apps can each have one.
+        ResponseEntity<Map> classification = rest.postForEntity("/api/sensec/hsm/v1/admin/kek-registry", new HttpEntity<>(
+                Map.of("app_id", "payments-svc", "data_classification", "pii", "kek_name", "hsm-master-kek"), adminHeaders),
+                Map.class);
+        assertEquals(HttpStatus.CREATED, classification.getStatusCode());
+        rest.exchange("/api/sensec/hsm/v1/admin/kek-registry", HttpMethod.DELETE, new HttpEntity<>(
+                Map.of("app_id", "payments-svc", "data_classification", "pii"), adminHeaders), Void.class);
+        rest.exchange("/api/sensec/hsm/v1/admin/kek-registry", HttpMethod.DELETE, new HttpEntity<>(
+                Map.of("app_id", "reporting-app", "dek_name", name), adminHeaders), Void.class);
+    }
+
+    @Test
     void kekRegistryEntryWithoutManageKekRegistryScopeIsForbidden() {
         HttpEntity<Map<String, Object>> req = new HttpEntity<>(
                 Map.of("app_id", "reporting-app", "dek_name", "should-not-be-allowed", "kek_name", "hsm-master-kek"),
