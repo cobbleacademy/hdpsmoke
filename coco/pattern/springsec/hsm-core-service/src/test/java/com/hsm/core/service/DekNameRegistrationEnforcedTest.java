@@ -34,7 +34,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * hsm.dek-name-registration.mode=enforce end to end: a dek_name must have an exact
  * kek_registry row for the calling app before its first use, on /encrypt and /dek/issue.
- * Names that already have a DEK, and calls without a name, are not checked.
+ * A name registered to another app is refused too. Names that already have a DEK, and
+ * calls without a name, are not checked.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureTestRestTemplate
@@ -101,6 +102,17 @@ class DekNameRegistrationEnforcedTest {
 
         kekRegistry.delete(row);   // the name has a DEK now; reuse isn't checked
         assertEquals(HttpStatus.CREATED, encrypt(name).getStatusCode());
+    }
+
+    @Test
+    void aNameRegisteredToAnotherAppIsRefused() {
+        String name = "customers.dnreg-held-by-other";
+        kekRegistry.save(new KekRegistryEntry("reporting-app", name, KekRegistryEntry.UNSET, KEK));
+
+        ResponseEntity<Map> response = encrypt(name);
+
+        assertEquals(HttpStatus.FORBIDDEN, response.getStatusCode());
+        assertTrue(edekRecords.findByCurrentDekName(name).isEmpty());
     }
 
     @Test

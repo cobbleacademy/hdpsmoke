@@ -344,21 +344,20 @@ class DekIssueServiceTest {
     }
 
     /**
-     * Phase 1 wiring check: confirms the real /dek/issue fresh-mint path
-     * actually invokes DekNameReservationService, not just the standalone
-     * service in isolation (see DekNameReservationServiceTest for the
-     * service's own logic). Shadow mode never rejects -- the mint must still
-     * succeed even though the dek_name collides with another app's
-     * kek_registry reservation.
+     * Wiring check: the real /dek/issue fresh-mint path invokes
+     * DekNameRegistrationService (see DekNameRegistrationServiceTest for its own
+     * logic). Shadow mode (the default) never refuses -- the mint still succeeds
+     * when the dek_name is registered to another app, and the audit event names
+     * that app.
      */
     @Test
-    void freshMintCollidingWithAnotherAppsKekRegistryReservationSucceedsButEmitsShadowModeAuditEvent() throws Exception {
-        String reservedForAppId = "dek-issue-kek-registry-owner";
-        String dekName = "customers.dek-issue-reservation-shadow-test";
-        kekRegistryEntryRepository.save(new KekRegistryEntry(reservedForAppId, dekName, KekRegistryEntry.UNSET, "hsm-master-kek"));
+    void freshMintOfANameRegisteredToAnotherAppSucceedsButEmitsShadowModeAuditEvent() throws Exception {
+        String holderAppId = "dek-issue-kek-registry-owner";
+        String dekName = "customers.dek-issue-registration-shadow-test";
+        kekRegistryEntryRepository.save(new KekRegistryEntry(holderAppId, dekName, KekRegistryEntry.UNSET, "hsm-master-kek"));
 
         KeyPair keyPair = generateTestKeyPair();
-        String appId = "dek-issue-kek-registry-conflicting";
+        String appId = "dek-issue-kek-registry-other";
         registerAppWithKeyPair(appId, keyPair.getPublic());
 
         DekIssueRequest request = new DekIssueRequest(List.of(new DekIssueItem("row-1", null, dekName)));
@@ -367,21 +366,21 @@ class DekIssueServiceTest {
         assertEquals("success", result.status());
 
         boolean sawShadowModeEvent = recentEvents.recent(50).stream().anyMatch(event ->
-                "dek_name_reservation_check".equals(event.get("event_type"))
+                "dek_name_registration_check".equals(event.get("event_type"))
                         && appId.equals(event.get("app_id"))
                         && dekName.equals(event.get("dek_name"))
-                        && reservedForAppId.equals(event.get("reserved_for"))
-                        && "conflict_shadow_mode".equals(event.get("status")));
-        assertTrue(sawShadowModeEvent, "expected a dek_name_reservation_check shadow-mode audit event for the kek_registry conflict");
+                        && holderAppId.equals(event.get("held_by"))
+                        && "not_registered_shadow_mode".equals(event.get("status")));
+        assertTrue(sawShadowModeEvent, "expected a dek_name_registration_check shadow-mode audit event naming the holder");
     }
 
-    /** An app minting a dek_name it has its OWN kek_registry row for must never be treated as a conflict. */
+    /** An app minting a dek_name it has its OWN kek_registry row for is registered: no audit event. */
     @Test
     void freshMintWithOwnKekRegistryEntryEmitsNoShadowModeAuditEvent() throws Exception {
         KeyPair keyPair = generateTestKeyPair();
         String appId = "dek-issue-kek-registry-own-entry";
         registerAppWithKeyPair(appId, keyPair.getPublic());
-        String dekName = "customers.dek-issue-own-reservation-test";
+        String dekName = "customers.dek-issue-own-registration-test";
         kekRegistryEntryRepository.save(new KekRegistryEntry(appId, dekName, KekRegistryEntry.UNSET, "hsm-master-kek"));
 
         DekIssueRequest request = new DekIssueRequest(List.of(new DekIssueItem("row-1", null, dekName)));
@@ -389,7 +388,7 @@ class DekIssueServiceTest {
         assertEquals("success", result.status());
 
         boolean sawShadowModeEvent = recentEvents.recent(50).stream()
-                .anyMatch(event -> "dek_name_reservation_check".equals(event.get("event_type")) && appId.equals(event.get("app_id")));
-        assertFalse(sawShadowModeEvent, "an app's own kek_registry row must never be treated as a conflict for its own mint");
+                .anyMatch(event -> "dek_name_registration_check".equals(event.get("event_type")) && appId.equals(event.get("app_id")));
+        assertFalse(sawShadowModeEvent, "an app's own kek_registry row must count as registered");
     }
 }

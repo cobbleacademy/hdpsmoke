@@ -40,6 +40,11 @@ class DekNameRegistrationServiceTest {
                 .thenReturn(Optional.of(new KekRegistryEntry(appId, dekName, KekRegistryEntry.UNSET, "kek-a")));
     }
 
+    private void heldBy(String holder, String dekName, String caller) {
+        when(repository.findFirstByDekNameAndDataClassificationAndAppIdNot(dekName, KekRegistryEntry.UNSET, caller))
+                .thenReturn(Optional.of(new KekRegistryEntry(holder, dekName, KekRegistryEntry.UNSET, "kek-b")));
+    }
+
     @Test
     void enforceRefusesAnUnregisteredName() {
         ApiException e = assertThrows(ApiException.class,
@@ -48,7 +53,7 @@ class DekNameRegistrationServiceTest {
         assertEquals(HttpStatus.FORBIDDEN, e.getStatus());
         assertEquals("dek_name 'customers.random' is not registered for app 'app-a' in kek_registry", e.getMessage());
         verify(audit).log("dek_name_registration_check", "app_id", "app-a", "dek_name", "customers.random",
-                "status", "denied");
+                "held_by", "", "status", "denied");
     }
 
     @Test
@@ -60,10 +65,26 @@ class DekNameRegistrationServiceTest {
     }
 
     @Test
-    void aNameRegisteredForAnotherAppDoesNotCount() {
+    void aNameRegisteredForAnotherAppDoesNotCountAndTheAuditNamesTheHolder() {
         registered("app-b", "customers.email");
+        heldBy("app-b", "customers.email", "app-a");
 
-        assertThrows(ApiException.class, () -> service(Mode.ENFORCE).checkRegistered("app-a", "customers.email"));
+        ApiException e = assertThrows(ApiException.class,
+                () -> service(Mode.ENFORCE).checkRegistered("app-a", "customers.email"));
+
+        assertEquals("dek_name 'customers.email' is not registered for app 'app-a' in kek_registry", e.getMessage());
+        verify(audit).log("dek_name_registration_check", "app_id", "app-a", "dek_name", "customers.email",
+                "held_by", "app-b", "status", "denied");
+    }
+
+    @Test
+    void shadowNamesTheAppThatHoldsTheName() {
+        heldBy("app-b", "customers.email", "app-a");
+
+        assertDoesNotThrow(() -> service(Mode.SHADOW).checkRegistered("app-a", "customers.email"));
+
+        verify(audit).log("dek_name_registration_check", "app_id", "app-a", "dek_name", "customers.email",
+                "held_by", "app-b", "status", "not_registered_shadow_mode");
     }
 
     @Test
@@ -71,7 +92,7 @@ class DekNameRegistrationServiceTest {
         assertDoesNotThrow(() -> service(Mode.SHADOW).checkRegistered("app-a", "customers.random"));
 
         verify(audit).log("dek_name_registration_check", "app_id", "app-a", "dek_name", "customers.random",
-                "status", "not_registered_shadow_mode");
+                "held_by", "", "status", "not_registered_shadow_mode");
     }
 
     @Test
