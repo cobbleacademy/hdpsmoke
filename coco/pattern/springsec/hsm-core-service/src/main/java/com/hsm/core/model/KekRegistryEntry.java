@@ -22,11 +22,12 @@ import java.util.Objects;
  * ciphertext (see EdekRecord's own javadoc).
  *
  * <p><b>Ownership, precisely:</b> an exact-dek_name row (dekName set,
- * dataClassification == UNSET -- "tier 1" below) ALSO reserves that
- * specific dek_name for this appId, gated by
- * hsm.dek-name-reservation.enforce -- see DekNameReservationService. The
- * other two tiers (dataClassification set, or both UNSET) carry no
- * reservation intent at all, since they don't name a specific dek_name.
+ * dataClassification == UNSET -- "tier 1" below) ALSO registers that
+ * specific dek_name to this appId: only one app can hold it (the admin API
+ * answers 409 for a second), and hsm.dek-name-registration.mode decides
+ * whether a name must be registered before an app mints it -- see
+ * DekNameRegistrationService. The other two tiers (dataClassification set,
+ * or both UNSET) register nothing, since they don't name a specific dek_name.
  * This was NOT true when this class was first written -- kek_registry
  * existed for three migrations (V11 through V14) as a pure KEK-selection
  * preference table with zero admission-control role, and dek_name ownership
