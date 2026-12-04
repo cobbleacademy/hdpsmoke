@@ -27,7 +27,6 @@ public record HsmProperties(
         Redis redis,
         DekCache dekCache,
         ClassificationGovernance classificationGovernance,
-        DekNameReservation dekNameReservation,
         DekNameRegistration dekNameRegistration
 ) {
 
@@ -198,29 +197,14 @@ public record HsmProperties(
     }
 
     /**
-     * Phase 1 (enforce=false, default)/Phase 2 (enforce=true) toggle for
-     * DekNameReservationService -- see that class's own javadoc. An exact-
-     * dek_name (tier 1) kek_registry row now carries dek_name-reservation
-     * intent, not just a KEK-selection preference: a DIFFERENT app minting
-     * that same dek_name first is rejected once enforce=true. Defaults to
-     * false for the same reason ClassificationGovernance does -- kek_registry
-     * already has real rows today, created before this check existed;
-     * flipping to enforce=true immediately could reject a first-time mint
-     * that collides with an existing row nobody intended as a reservation
-     * conflict. Flip only after shadow-mode logging confirms no such
-     * collision exists in current data.
-     */
-    public record DekNameReservation(
-            boolean enforce
-    ) {
-    }
-
-    /**
      * DekNameRegistrationService: must a dek_name be registered (an exact
      * (app_id, dek_name) kek_registry row) before an app first uses it?
      * off: no check (behaviour before this setting). shadow (default): an
      * unregistered first use is logged and audited, and allowed. enforce: it is
      * refused with 403. Run shadow first, register what it reports, then enforce.
+     * A name can be registered to one app only (POST /admin/kek-registry answers
+     * 409 otherwise), so the row also makes the name that app's. This replaced
+     * hsm.dek-name-reservation.enforce, which is no longer read.
      */
     public record DekNameRegistration(
             Mode mode
