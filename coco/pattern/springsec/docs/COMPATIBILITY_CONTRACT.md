@@ -233,11 +233,15 @@ Event names in use (Java): `access_denied`, `app_keys_updated`,
 `app_mtls_cert_updated`, `app_status_changed`, `auth_failure`, `batch_decrypt`,
 `batch_encrypt`, `classification_check`, `classification_grant_added`,
 `classification_grant_removed`, `decrypt`, `dek_grant_added`, `dek_grant_removed`,
-`dek_issued`, `dek_name_reservation_check`, `dek_unwrapped`, `edek_metadata_viewed`,
+`dek_issued`, `dek_name_registration_check`, `dek_unwrapped`, `edek_metadata_viewed`,
 `encrypt`, `grant_added`, `grant_removed`, `kek_registry_entry_added`,
 `kek_registry_entry_removed`, `kek_rekey_completed`, `kek_rekey_reverted`,
 `kek_rotation_completed`, `named_dek_rotation_completed`,
 `named_dek_rotation_row_failed`, and `<operation>_skipped` for lock contention.
+
+Removed: `dek_name_reservation_check` (with `DEK_NAME_RESERVATION_ENFORCE`). Searches
+on it should move to `dek_name_registration_check`, whose `held_by` field takes the
+place of `reserved_for`; its statuses are `denied` and `not_registered_shadow_mode`.
 
 Rules: adding events or fields is fine; renaming or removing an event or field, or
 changing a field's type, breaks Splunk searches and dashboards. Never log

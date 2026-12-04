@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Item** | OBS-2 in [`ACTION_ITEMS.md`](ACTION_ITEMS.md) |
-| **Status** | Decided 2026-10-12: recommendation accepted — step 1 (A + HEC fixes) merged (`28bf1ec`); step 2 (B, `hsm-chassis-audit`) implemented on branch `feature/obs-2-step2-chassis-audit`; C only on request |
+| **Status** | Done 2026-10-12: step 1 and step 2 deployed and verified. Option C (renames) only on request |
 | **Date** | 2026-10-12 |
 | **Scope** | Audit events only (the `audit.json` stream). Plain application logging is OBS-1 |
 
@@ -69,7 +69,7 @@ enabled for core, Splunk may receive core events **twice** (see question Q1).
 |---|---|---|
 | Data plane | `encrypt`, `decrypt`, `batch_encrypt`, `batch_decrypt`, `dek_issued`, `dek_unwrapped` | `app_id`, `sub`, `caller_ip`, `edek_id`, `owner_app_id`, `kek_version`, `dek_name`, `data_classification`, `end_user_id`, `reused`, `item_count`/`success_count`/`failure_count`, `reason` |
 | Auth | `auth_failure`, `access_denied` | `app_id`, `caller_ip`, `reason`, `token_app_id`, `method`, `path`, `required_authorities` |
-| Governance | `classification_check`, `dek_name_reservation_check` | `app_id`, `dek_name`, `data_classification`, `reserved_for`, `context` |
+| Governance | `classification_check`, `dek_name_registration_check` | `app_id`, `dek_name`, `data_classification`, `held_by`, `context` |
 | Admin | `app_keys_updated`, `app_mtls_cert_updated`, `app_status_changed`, `grant_added`/`removed`, `dek_grant_added`/`removed`, `classification_grant_added`/`removed`, `kek_registry_entry_added`/`removed`, `edek_metadata_viewed` | `app_id`, `sub`, `target_app_id`, `grantee_app_id`, `owner_app_id`, `scope`, … |
 | Key lifecycle | `kek_rotation_completed`, `kek_rekey_completed`, `kek_rekey_reverted`, `named_dek_rotation_completed`, `named_dek_rotation_row_failed`, `<operation>_skipped` | `kek_name`, `new_kek_version`, `records_*`, `triggered_by`, `edek_id`, `error_type`, `lock` |
 

@@ -82,7 +82,7 @@ authority (see `hsm.security.access-rules` in `application.yml`):
 | `POST /admin/apps/classifications` | `manage_classifications` | Approve an app to use a given `data_classification` on a fresh DEK mint or a cross-app reuse (see below) |
 | `DELETE /admin/apps/classifications` | `manage_classifications` | Revoke a classification approval |
 | `GET /admin/apps/classifications` | `manage_classifications` | List all classification approvals |
-| `POST /admin/kek-registry` | `manage_kek_registry` | Register a KEK-selection preference for an app (per-`dek_name`, per-classification, or per-app default) — an exact-`dek_name` entry also reserves that `dek_name` (see below) |
+| `POST /admin/kek-registry` | `manage_kek_registry` | Register a KEK-selection preference for an app (per-`dek_name`, per-classification, or per-app default) — an exact-`dek_name` entry also registers that `dek_name` to the app, one app per name (409 otherwise; see below) |
 | `DELETE /admin/kek-registry` | `manage_kek_registry` | Remove a `kek_registry` entry |
 | `GET /admin/kek-registry` | `manage_kek_registry` | List all `kek_registry` entries |
 | `POST /admin/rotate-kek` | `rotate` | Trigger routine KEK rotation, grouped by every distinct KEK actually in use (see `CACHING_AND_ROTATION.md`). Optional `?kekName=<name>` sweeps only that KEK (404 if no current EDEK uses it) -- for validating one Key Vault key rotation in isolation |
@@ -271,102 +271,82 @@ classification an app may use is a different power from approving which
 separate from `manage_apps` for (different blast radius, different people
 should be able to grant one without the other).
 
-## Reserving a `dek_name` — `POST/DELETE/GET /admin/kek-registry`
+## Registering a `dek_name` — `POST/DELETE/GET /admin/kek-registry`
 
 **The gap this closes**: `kek_registry` (which KEK wraps a fresh DEK) and
 *dek_name ownership* (which app may mint/touch a `dek_name`, governed by
-first-encrypt-wins + `app_grants`/`app_dek_grants`) used to be entirely
-unrelated. Registering a `kek_registry` row for `(app02, "some.dek.name")`
-never stopped `app01` from minting that exact `dek_name` first — there was
-no admission check anywhere that looked at another app's `kek_registry`
-rows. An exact-`dek_name` `kek_registry` entry now also functions as a
-reservation: a different app trying to mint that same `dek_name` for the
-first time is rejected (once enforcement is on — see the phased rollout
-below).
+first-encrypt-wins + `app_grants`/`app_dek_grants`) used to be unrelated.
+Without a check, any `dek_name` an app sends gets a new DEK under its
+classification, per-app or legacy default KEK, and a name meant for `app02`
+can be minted first by `app01`. An exact-`dek_name` `kek_registry` row now
+**registers** that name to one app, and one setting decides whether a name
+must be registered before it is minted.
 
 ```bash
 curl -X POST "$BASE/admin/kek-registry" \
   -H "Authorization: Bearer $OPS_ADMIN_TOKEN" -H "X-App-ID: ops-admin" \
   -H "Content-Type: application/json" \
-  -d '{"app_id": "app02", "dek_name": "customers.ssn", "kek_name": "hsm-master-kek"}'
-# -> {"app_id":"app02","dek_name":"customers.ssn","data_classification":"","kek_name":"hsm-master-kek","created_at":"...","updated_at":"..."}
+  -d '{"app_id": "payments-svc", "dek_name": "customers.email", "kek_name": "kek-payments"}'
+# -> 201 {"app_id":"payments-svc","dek_name":"customers.email","data_classification":"","kek_name":"kek-payments","created_at":"...","updated_at":"..."}
 ```
 
-`app_id`/`dek_name`/`kek_name` are required; omitting `dek_name` registers a
-classification-level or per-app-default row instead (see `kek_registry`'s
-3-tier resolution in `KekRegistryService`'s javadoc) — **those never carry
-reservation intent**, only an exact `dek_name` row does, since only that
-tier names a specific `dek_name` at all.
-
-**Phased rollout — read this before flipping `hsm.dek-name-reservation.enforce`**:
-`kek_registry` already has real rows today, created before this check
-existed. `hsm.dek-name-reservation.enforce` (env var
-`DEK_NAME_RESERVATION_ENFORCE`, default `false`) gates whether a collision
-is only *logged* (shadow mode — a `dek_name_reservation_check`/
-`conflict_shadow_mode` audit event, plus a `WARN` log line) or actually
-*rejected* (`403`).
-
-1. **Deploy with `enforce=false` (the default) first.** Watch for
-   `dek_name_reservation_shadow_mode_conflict` log lines over a real
-   traffic window — each one names the `app_id` attempting the mint and
-   which `app_id` already holds the conflicting `kek_registry` row.
-2. **Resolve any real collisions you observe** — either the conflicting
-   `kek_registry` row was a stale/unused registration (safe to remove via
-   `DELETE /admin/kek-registry`) or the second app genuinely needs a
-   different `dek_name`.
-3. **Flip `enforce=true`** only once you're confident no legitimate,
-   currently-working mint would be rejected — the same "would break every
-   existing app the moment this table exists" concern that applies to any
-   fail-open-to-fail-closed rollout in this codebase.
-
-**Never applies to same-app minting or unnamed encrypts.** An app is always
-free to mint its own `dek_name` regardless of anyone else's `kek_registry`
-rows; unnamed encrypts have no `dek_name` to reserve.
+- `app_id` and `kek_name` are required. The same row picks the name's KEK, so
+  registering a name and choosing its KEK is one call. Posting the same
+  `(app_id, dek_name)` again updates its KEK.
+- **One app per `dek_name`.** A row for a name another app already holds is
+  refused: `409 {"detail":"dek_name '<name>' is already registered to app '<holder>'"}`.
+  To move a name, `DELETE` the holder's row first (only before the name has a
+  DEK; after that, use grants).
+- Omitting `dek_name` registers a classification-level or per-app-default row
+  instead (see the 3-tier resolution in `KekRegistryService`). Those name no
+  `dek_name`, so they register nothing and several apps may each have one.
 
 ### Only registered `dek_name`s
 
-Reservation stops an app taking *another app's* name; it doesn't stop an app
-inventing a new one. Without registration, any `dek_name` an app sends gets a
-new DEK under its classification, per-app or legacy default KEK.
 `hsm.dek-name-registration.mode` (env `DEK_NAME_REGISTRATION_MODE`, Helm
-`config.dekNameRegistrationMode`) closes that: before an app uses a `dek_name`
-for the first time (`/encrypt`, `/encrypt/batch`, `/dek/issue`), there must be
-an exact `(app_id, dek_name)` `kek_registry` row for it. The same row picks
-the name's KEK, so registering a name is one call:
+`config.dekNameRegistrationMode`): before an app uses a `dek_name` for the
+first time (`/encrypt`, `/encrypt/batch`, `/dek/issue`), there must be an exact
+`(app_id, dek_name)` `kek_registry` row for **that app**.
 
-```bash
-curl -X POST "https://<host>/api/sensec/hsm/v2/admin/kek-registry" \
-  -H "Authorization: Bearer <manage_kek_registry token>" -H "X-App-ID: <ops app>" \
-  -H "Content-Type: application/json" \
-  -d '{"appId":"payments-svc","dekName":"customers.email","kekName":"kek-payments"}'
-```
-
-| Mode | Unregistered first use |
+| Mode | Unregistered first use (made-up name, or a name registered to another app) |
 |---|---|
-| `off` | allowed, not logged (behaviour before this setting) |
-| `shadow` (default) | allowed; `WARN dek_name_registration_shadow_mode app_id=… dek_name=…` and audit `dek_name_registration_check status=not_registered_shadow_mode` |
-| `enforce` | `403 {"detail":"dek_name '<name>' is not registered for app '<app>' in kek_registry"}`; audit `status=denied`. On `/dek/issue` and the batch endpoints, that item fails and the others go on |
+| `off` | allowed, not logged |
+| `shadow` (code default) | allowed; `WARN dek_name_registration_shadow_mode app_id=… dek_name=… held_by=…` and audit `dek_name_registration_check status=not_registered_shadow_mode held_by=…` (`held_by` is the app holding the name, or empty) |
+| `enforce` (Helm charts) | `403 {"detail":"dek_name '<name>' is not registered for app '<app>' in kek_registry"}`; audit `status=denied held_by=…`. On `/dek/issue` and the batch endpoints, that item fails and the others go on. The 403 body never names the holder |
 
-Not checked in any mode: a `dek_name` that already has a DEK (its owner and
-the apps it granted keep using it, even if the row is later removed), and
-calls without a `dek_name`.
+Not checked in any mode: decrypt, `/dek/unwrap`, rotation and rekey, a
+`dek_name` that already has a DEK (its owner and the apps it granted keep
+using it, even if the row is later removed), and calls without a `dek_name`.
+
+**Replaced setting.** `hsm.dek-name-reservation.enforce`
+(`DEK_NAME_RESERVATION_ENFORCE`) is no longer read: registration in `enforce`
+refuses everything it refused, and one app per name removes the case where it
+blocked both apps. If it is still set, the service logs
+`retired_setting DEK_NAME_RESERVATION_ENFORCE …` at start-up.
 
 Rollout:
 
-1. Deploy with `shadow` (the default). Over a normal traffic window, collect
-   the distinct `(app_id, dek_name)` pairs from the shadow log lines.
-2. Register each legitimate pair with `POST /admin/kek-registry` (choose its
-   KEK deliberately). A pair you don't recognise is the thing this setting exists
-   to stop; ask the app's owner.
-3. Switch to `enforce`, together with `DEK_NAME_RESERVATION_ENFORCE=true`, so
-   a registered name can't also be taken by another app.
+1. List names registered to more than one app (possible before the 409 check):
+   ```sql
+   SELECT dek_name, string_agg(app_id, ', ') AS apps
+   FROM kek_registry   -- in the crypto schema (CRYPTO_SCHEMA)
+   WHERE dek_name <> '' AND data_classification = ''
+   GROUP BY dek_name HAVING count(*) > 1;
+   ```
+   For each, keep the app that should own it and `DELETE` the other rows.
+2. Run `shadow`. Over a normal traffic window, collect the distinct
+   `(app_id, dek_name)` pairs from the shadow log lines.
+3. Register each legitimate pair (choose its KEK deliberately). A pair you
+   don't recognise is the thing this setting exists to stop; ask the app's
+   owner. A line with `held_by` set means two apps want one name: pick one.
+4. Deploy `enforce` (the Helm charts' value).
 
 Apps that build names at run time (one per table or column, the bulk client's
 `--deid.init-key` names) need each name registered before that run.
 
-**Own scope (`manage_kek_registry`), not `grant`.** Provisioning/reserving a
-`dek_name` is a different power from authorizing cross-app access to a
-`dek_name` that already exists.
+**Own scope (`manage_kek_registry`), not `grant`.** Registering a `dek_name`
+is a different power from authorizing cross-app access to a `dek_name` that
+already exists.
 
 ## Timestamps on `app_registrations` and `app_decrypt_grants` — implemented
 

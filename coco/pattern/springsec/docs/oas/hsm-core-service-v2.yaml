@@ -529,6 +529,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/KekRegistryEntryResponse'
+        '409':
+          description: The dek_name is already registered to another app
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KekRegistryEntryResponse'
         '400':
           description: Malformed JSON body, a wrong value type, or (v2) an unknown field
           content:

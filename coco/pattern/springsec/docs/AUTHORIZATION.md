@@ -425,32 +425,38 @@ see [`ADMIN_OPERATIONS.md`](ADMIN_OPERATIONS.md)) and the new
 `POST`/`DELETE`/`GET /admin/dek-grants` (fine-grained), both gated behind the
 existing `grant` authority.
 
-## 1e. `dek_name` reservation via `kek_registry`, prior to first mint
+## 1e. `dek_name` registration via `kek_registry`, prior to first mint
 
 Everything in §1d governs a `dek_name` **after** it already has an
 `EdekRecord` — first-encrypt-wins decides ownership, and grants govern reuse
-from there. Raised in review: what stops a *different* app from minting a
-`dek_name` **first**, before the app that actually wants it ever gets the
-chance? `kek_registry`'s exact-`dek_name` (tier 1) rows — `(app_id,
-dek_name, '')` — answer this: registering one for `(app02,
-"customers.ssn")` reserves that `dek_name` for `app02`, and a *different*
-app's fresh mint of that exact name is rejected (`403`), gated by
-`hsm.dek-name-reservation.enforce` — see `DekNameReservationService` and
-[`ADMIN_OPERATIONS.md`](ADMIN_OPERATIONS.md) for the phased rollout.
+from there. Before that, two questions: may an app mint a name nobody
+provisioned, and what stops a *different* app from minting a name **first**?
+`kek_registry`'s exact-`dek_name` (tier 1) rows — `(app_id, dek_name, '')` —
+answer both:
+
+- A tier-1 row registers that `dek_name` to its app, **one app per name**:
+  `POST /admin/kek-registry` answers `409` for a second app.
+- `hsm.dek-name-registration.mode` (`off` / `shadow` / `enforce`; Helm sets
+  `enforce`): with `enforce`, an app's first mint of a name it has no row for
+  is refused (`403`). That covers both a made-up name and a name registered to
+  another app. See `DekNameRegistrationService` and
+  [`ADMIN_OPERATIONS.md`](ADMIN_OPERATIONS.md) "Only registered `dek_name`s".
+
+This replaced `DekNameReservationService` (`hsm.dek-name-reservation.enforce`),
+which only refused a name another app had registered, allowed made-up names,
+and blocked both apps when two had registered the same name.
 
 **This was not `kek_registry`'s original role.** It shipped (V11) three
 migrations before V14 as a pure KEK-selection preference table with no
-admission-control involvement at all — see `KekRegistryEntry`'s own javadoc
-for the full correction and the evidence behind it. Confusing the two is
-easy, since both key off `(app_id, dek_name)`; they're enforced by entirely
-separate services (`DekNameReservationService` vs. `KekRegistryService`) and
-apply at different points in the request lifecycle (before vs. after an
-`EdekRecord` exists).
+admission-control involvement at all — see `KekRegistryEntry`'s own javadoc.
+Confusing the two is easy, since both key off `(app_id, dek_name)`; they're
+enforced by separate services (`DekNameRegistrationService` vs.
+`KekRegistryService`) and apply at different points in the request lifecycle
+(before vs. after an `EdekRecord` exists). Decrypt never consults either.
 
-**Only the exact-`dek_name` tier carries reservation intent.** A
-classification-level or per-app-default `kek_registry` row (`dek_name`
-unset) names no specific `dek_name` and is never treated as a reservation,
-regardless of who registered it.
+**Only the exact-`dek_name` tier registers a name.** A classification-level
+or per-app-default `kek_registry` row (`dek_name` unset) names no specific
+`dek_name`, registers nothing, and several apps may each have one.
 
 ## 1f. `hsm-file-service`: trust the BFF (option A)
 

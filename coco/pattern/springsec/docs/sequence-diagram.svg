@@ -284,7 +284,7 @@
           <text x="18" y="1328" fill="#555b7a" font-size="8" font-family="monospace">CoreBulkFileInteropTest (hsm-bulk-client, real hsm-core-service process) — encrypts via /dek/issue, decrypts via HSM Service's real /decrypt, both directions + compression, every build</text>
           <text x="18" y="1341" fill="#a78bfa" font-size="8" font-family="monospace">31. hsm-spark-adapter shares this exact flow via hsm-crypto-client's SvcClient/DekManager — same /dek/issue, /dek/unwrap, and RSA-OAEP-256→AES-256-GCM steps above, driven from Spark UDFs (hsm_encrypt/hsm_decrypt) instead of a batch job</text>
 
-          <!-- SECTION 7 — ADMISSION CONTROL (kek_registry reservation + classification governance) — Security Hardening round.
+          <!-- SECTION 7 — ADMISSION CONTROL (kek_registry registration + classification governance) — Security Hardening round.
                Deliberately its own self-contained section, same convention Section 6 used, rather than renumbering/shifting
                Section 2's ENCRYPT FLOW steps: these two checks really run between that section's steps 4 and 5, in
                EncryptionService.resolveDek's fresh-mint branch (and DekIssueService.issueOne's): see the note below. -->
@@ -294,17 +294,17 @@
           <text x="18" y="1389" fill="#10b981" font-size="8" font-family="monospace">4a2. classificationGovernance.checkFirstMintClassification(app_id, dek_name, data_classification) → app_classification_grants  [hsm_access, V15]</text>
           <text x="18" y="1401" fill="#555b7a" font-size="7" font-family="monospace">shadow-mode (hsm.classification-governance.enforce=false, default): logs + audits only · enforce=true: 403 if app_id has no grant for the declared classification</text>
 
-          <text x="18" y="1419" fill="#10b981" font-size="8" font-family="monospace">4a3. dekNameReservation.checkReservation(app_id, dek_name) → kek_registry tier-1 row  [hsm_crypto, exact dek_name AND data_classification=UNSET only]</text>
-          <text x="18" y="1431" fill="#555b7a" font-size="7" font-family="monospace">shadow-mode (hsm.dek-name-reservation.enforce=false, default): logs + audits only · enforce=true: 403 if dek_name is reserved for a DIFFERENT app_id</text>
+          <text x="18" y="1419" fill="#10b981" font-size="8" font-family="monospace">4a3. dekNameRegistration.checkRegistered(app_id, dek_name) → kek_registry tier-1 row for THIS app  [hsm_crypto, exact dek_name AND data_classification=UNSET only]</text>
+          <text x="18" y="1431" fill="#555b7a" font-size="7" font-family="monospace">hsm.dek-name-registration.mode: shadow (code default) logs + audits (held_by) · enforce (Helm) 403 if this app has no row · off: no check</text>
 
-          <text x="18" y="1449" fill="#555b7a" font-size="7" font-family="monospace">Both flags independent — same phased shadow-mode → enforce rollout as each other, no relationship between the two. Neither ever runs on REUSE (step 4a) or on /decrypt — fresh-mint-only.</text>
-          <text x="18" y="1461" fill="#555b7a" font-size="7" font-family="monospace">kek_registry existed since V11 as KEK-selection only (no admission role); an exact-dek_name row now ALSO reserves that name, once enforce=true — see KekRegistryEntry's javadoc.</text>
+          <text x="18" y="1449" fill="#555b7a" font-size="7" font-family="monospace">The two settings are independent — each has its own shadow → enforce rollout. Neither ever runs on REUSE (step 4a), /decrypt or /dek/unwrap — fresh-mint-only.</text>
+          <text x="18" y="1461" fill="#555b7a" font-size="7" font-family="monospace">kek_registry existed since V11 as KEK-selection only (no admission role); an exact-dek_name row now ALSO registers that name to one app (409 for a second) — see KekRegistryEntry's javadoc.</text>
 
           <rect x="18" y="1472" width="1484" height="72" rx="3" fill="#0a1f1e"/>
           <text x="26" y="1485" fill="#14b8a6" font-size="8" font-family="monospace">New admin endpoints (Security Hardening round):</text>
           <text x="26" y="1499" fill="#94a3b8" font-size="7" font-family="monospace">GET /admin/edek/{edekId} — read-only ownership/metadata lookup, for resolving cross-app decrypt denials  [authority: manage_apps]</text>
           <text x="26" y="1512" fill="#94a3b8" font-size="7" font-family="monospace">POST · DELETE · GET /admin/apps/classifications — app_classification_grants CRUD  [authority: manage_classifications]</text>
-          <text x="26" y="1525" fill="#94a3b8" font-size="7" font-family="monospace">POST · DELETE · GET /admin/kek-registry — kek_registry CRUD, incl. tier-1 dek_name reservations  [authority: manage_kek_registry]</text>
+          <text x="26" y="1525" fill="#94a3b8" font-size="7" font-family="monospace">POST · DELETE · GET /admin/kek-registry — kek_registry CRUD, incl. tier-1 dek_name registrations, one app per name (409)  [authority: manage_kek_registry]</text>
           <text x="26" y="1538" fill="#555b7a" font-size="7" font-family="monospace">kek_registry previously had no admin API at all — direct DB/seed access only, disruptive to running services</text>
 
           <!-- SECTION 8 — PYTHON REFERENCE CLIENTS (examples/python) — not a new flow, drives the SAME wire format as
@@ -320,7 +320,7 @@
           <text x="26" y="1656" fill="#10b981" font-size="8" font-family="monospace">auth.py TokenProvider — SUPPORTED: STATIC · SELF_SIGNED_JWT (RS256, matches SelfSignedAppKeyJwtValidator) · AZURE_AD (DefaultAzureCredential)</text>
           <text x="26" y="1669" fill="#10b981" font-size="8" font-family="monospace">NOT SUPPORTED: MTLS — authenticates at the TLS transport layer (client cert/key), not via a bearer token, so it doesn't fit TokenProvider's shape</text>
           <text x="26" y="1683" fill="#555b7a" font-size="7" font-family="monospace">Same 3-of-4 AuthMode subset hsm-databricks-udf already supports (SELF_SIGNED_JWT verified there too) — AZURE_AD is new, ported from hsm-crypto-client's SvcConfig.AuthMode</text>
-          <text x="26" y="1696" fill="#555b7a" font-size="7" font-family="monospace">No AUTHZ-specific test coverage yet (grants / classification / reservation denial paths) — only wire-format/interop verified live so far, see examples/python's README</text>
+          <text x="26" y="1696" fill="#555b7a" font-size="7" font-family="monospace">No AUTHZ-specific test coverage yet (grants / classification / registration denial paths) — only wire-format/interop verified live so far, see examples/python's README</text>
 
           <!-- SECTION 9 — .NET REFERENCE CLIENTS (examples/dotnet) — same shape as Section 8, C# instead of Python. -->
           <rect x="10" y="1734" width="1500" height="140" rx="5" fill="#050a1f" stroke="#3b82f6" stroke-width="0.6"/>
