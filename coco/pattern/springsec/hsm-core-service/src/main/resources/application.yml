@@ -255,22 +255,16 @@ hsm:
   # on a fresh table would reject every app that hasn't been backfilled yet.
   classification-governance:
     enforce: ${CLASSIFICATION_GOVERNANCE_ENFORCE:false}
-  # Phase 1 (default)/Phase 2 toggle for dek_name reservation via
-  # kek_registry's exact-dek_name (tier 1) rows -- see DekNameReservationService's
-  # javadoc. false: a different app minting a dek_name already reserved by
-  # another app's kek_registry row is only logged, never rejected. true:
-  # rejected. Flip only after shadow-mode logging confirms no existing
-  # kek_registry row collides with a dek_name another app is actively
-  # minting for the first time.
-  dek-name-reservation:
-    enforce: ${DEK_NAME_RESERVATION_ENFORCE:false}
   # Must a dek_name be registered before an app first uses it? Registered = an exact
   # (app_id, dek_name) kek_registry row (POST /admin/kek-registry), which also picks
   # its KEK. Checked only when a dek_name is used for the first time (/encrypt,
   # /encrypt/batch, /dek/issue); names that already have a DEK, and calls without a
   # dek_name, are never checked. off: no check. shadow: log + audit
   # dek_name_registration_check status=not_registered_shadow_mode, allow. enforce:
-  # refuse with 403. See DekNameRegistrationService and ADMIN_OPERATIONS.md.
+  # refuse with 403. A dek_name can be registered to one app only (a second app's
+  # POST /admin/kek-registry gets 409). This replaced dek-name-reservation.enforce
+  # (DEK_NAME_RESERVATION_ENFORCE), which is no longer read; setting it only logs a
+  # warning at start-up. See DekNameRegistrationService and ADMIN_OPERATIONS.md.
   dek-name-registration:
     mode: ${DEK_NAME_REGISTRATION_MODE:shadow}
   redis:
@@ -368,9 +362,8 @@ hsm:
 
       # Own scope, not 'grant' -- provisioning/reserving a dek_name is a
       # different power from authorizing cross-app access to one that
-      # already exists. See DekNameReservationService and
-      # ADMIN_OPERATIONS.md for the phased (shadow-mode, then enforced)
-      # rollout this feeds.
+      # already exists. A row registers a dek_name to one app (see
+      # DekNameRegistrationService and ADMIN_OPERATIONS.md).
       - pattern: /admin/kek-registry
         methods: [POST, DELETE, GET]
         authorities: [manage_kek_registry]
