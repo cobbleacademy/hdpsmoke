@@ -2,7 +2,10 @@ package com.hsm.client.deidjob;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.core.util.DefaultIndenter;
+import com.fasterxml.jackson.core.util.DefaultPrettyPrinter;
+import com.fasterxml.jackson.databind.ObjectWriter;
+import com.hsm.client.ModulePaths;
 import com.hsm.client.config.ClientProperties;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -39,9 +42,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  */
 class DeidCrossCheckTest {
 
-    private static final Path DIR = Path.of("../hsm-crypto-client/src/test/resources/deid-crosscheck");
+    private static final Path DIR = ModulePaths.resolve(DeidCrossCheckTest.class,
+            "../hsm-crypto-client/src/test/resources/deid-crosscheck");
     private static final List<String> PROFILES = List.of("zen", "acme", "types");
-    private static final ObjectMapper JSON = new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT);
+    private static final ObjectMapper JSON = new ObjectMapper();
+    /** Pretty JSON with LF line endings on every OS, for the files -Ddeid.crosscheck.write=true writes. */
+    private static final ObjectWriter PRETTY = JSON.writer(
+            new DefaultPrettyPrinter().withObjectIndenter(new DefaultIndenter("  ", "\n")));
 
     static {
         // As ClientApplication.main does first: the job takes its randomness from BC-FIPS.
@@ -67,7 +74,7 @@ class DeidCrossCheckTest {
             Map<String, Object> comparable = comparable(r.manifest());
             if (write) {
                 Files.write(expectedCsv, Files.readAllBytes(r.csv()));
-                Files.writeString(expectedManifest, JSON.writeValueAsString(comparable) + "\n");
+                Files.writeString(expectedManifest, PRETTY.writeValueAsString(comparable) + "\n");
             } else {
                 assertEquals(Files.readString(expectedCsv, StandardCharsets.UTF_8),
                         Files.readString(r.csv(), StandardCharsets.UTF_8), name + ".csv");
@@ -122,7 +129,7 @@ class DeidCrossCheckTest {
                 + "sides, so the surrogates in the expected files are reused, not created.");
         doc.put("key_edek_id", SURROGATE_KEY_ID.toString());
         doc.put("rows", created);
-        Files.writeString(seedFile, JSON.writeValueAsString(doc) + "\n");
+        Files.writeString(seedFile, PRETTY.writeValueAsString(doc) + "\n");
     }
 
     /** The manifest without what differs between runs (run id, times, file hash covered by the CSV itself). */
