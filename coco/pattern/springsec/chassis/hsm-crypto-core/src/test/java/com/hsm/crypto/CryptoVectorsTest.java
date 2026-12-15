@@ -31,13 +31,14 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class CryptoVectorsTest {
 
     private static final HexFormat HEX = HexFormat.of();
+    private static final Path VECTORS_FILE = ModulePaths.resolve(CryptoVectorsTest.class, "../test-vectors/crypto-v1.json");
     private static final JsonNode VECTORS = load();
 
     private static JsonNode load() {
         try {
-            return new ObjectMapper().readTree(Path.of("../test-vectors/crypto-v1.json").toFile());
+            return new ObjectMapper().readTree(VECTORS_FILE.toFile());
         } catch (IOException e) {
-            throw new IllegalStateException("crypto-v1.json not found relative to " + Path.of("").toAbsolutePath(), e);
+            throw new IllegalStateException("crypto-v1.json not found at " + VECTORS_FILE, e);
         }
     }
 
