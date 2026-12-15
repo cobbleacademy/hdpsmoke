@@ -303,6 +303,16 @@ config:
   # java/docs/ADMIN_OPERATIONS.md "Only registered dek_names".
   dekNameRegistrationMode: "enforce"
 
+  # What Flyway does at startup (FLYWAY_MODE):
+  #   off      apply and check nothing; the DBAs apply the db/migration SQL (this chart)
+  #   validate apply nothing; fail startup if the Flyway history doesn't match the
+  #            image (only when the SQL is applied with Flyway, CLI or a job)
+  #   migrate  apply pending migrations (code default)
+  # Demo mode (demoMode: "true") always migrates its H2 store, whatever this says.
+  # The image always carries the migrations; don't empty db/migration for Postgres.
+  # See java/docs/ADMIN_OPERATIONS.md "Schema migrations".
+  flywayMode: "off"
+
   # Rotates named DEKs (edek_records rows with a non-null current_dek_name)
   # once they've been current longer than maxAgeHours. Daily at 03:00.
   namedDekRotationCron: "0 3 * * *"
