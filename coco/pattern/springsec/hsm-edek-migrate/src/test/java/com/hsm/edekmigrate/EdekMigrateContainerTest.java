@@ -52,7 +52,8 @@ class EdekMigrateContainerTest {
     @Container
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16-alpine");
 
-    private static final Path MIGRATIONS = Path.of("../hsm-core-service/src/main/resources/db/migration");
+    private static final Path MIGRATIONS = ModulePaths.resolve(EdekMigrateContainerTest.class,
+            "../hsm-core-service/src/main/resources/db/migration");
     private static final AtomicInteger DB_SEQ = new AtomicInteger();
 
     private static final String LEGACY = "hsm-master-kek";
