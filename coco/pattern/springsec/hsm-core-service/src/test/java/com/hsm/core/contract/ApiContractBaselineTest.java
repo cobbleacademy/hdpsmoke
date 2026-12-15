@@ -2,10 +2,13 @@ package com.hsm.core.contract;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.core.util.DefaultIndenter;
+import com.fasterxml.jackson.core.util.DefaultPrettyPrinter;
+import com.fasterxml.jackson.databind.ObjectWriter;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.hsm.core.ModulePaths;
 import com.hsm.core.model.AppRegistration;
 import com.hsm.core.repository.AppRegistrationRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -58,11 +61,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ApiContractBaselineTest {
 
     private static final String PREFIX = "/api/sensec/hsm/v1";
-    private static final Path BASELINE_DIR = Path.of("src/test/resources/contract-baseline");
+    private static final Path BASELINE_DIR = ModulePaths.resolve(ApiContractBaselineTest.class, "src/test/resources/contract-baseline");
     private static final boolean UPDATE = Boolean.getBoolean("contract.baseline.update");
     /** Headers whose presence (not value) is part of the contract. */
     private static final List<String> CONTRACT_HEADERS = List.of("X-Correlation-Id", "Content-Type");
-    private static final ObjectMapper JSON = new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT);
+    private static final ObjectMapper JSON = new ObjectMapper();
+    /** Pretty JSON with LF line endings on every OS (Jackson's default uses the OS line separator). */
+    private static final ObjectWriter PRETTY = JSON.writer(
+            new DefaultPrettyPrinter().withObjectIndenter(new DefaultIndenter("  ", "\n")));
 
     @DynamicPropertySource
     static void overrideDatasource(DynamicPropertyRegistry registry) {
@@ -225,7 +231,7 @@ class ApiContractBaselineTest {
         }
         String raw = response.getBody();
         actual.set("body", raw == null || raw.isBlank() ? JsonNodeFactory.instance.nullNode() : shapeOf(JSON.readTree(raw)));
-        String rendered = JSON.writeValueAsString(actual) + "\n";
+        String rendered = PRETTY.writeValueAsString(actual) + "\n";
 
         Path file = BASELINE_DIR.resolve(name + ".json");
         if (UPDATE) {
@@ -234,7 +240,7 @@ class ApiContractBaselineTest {
             return;
         }
         assertTrue(Files.exists(file), "No baseline " + file + " -- run with -Dcontract.baseline.update=true and commit it");
-        assertEquals(Files.readString(file), rendered,
+        assertEquals(Files.readString(file).replace("\r", ""), rendered,
                 "Client-visible API shape changed for '" + name + "'. If intended, regenerate with "
                         + "-Dcontract.baseline.update=true and review the diff (java/docs/COMPATIBILITY_CONTRACT.md).");
     }

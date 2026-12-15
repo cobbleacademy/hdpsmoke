@@ -41,8 +41,8 @@ import static org.junit.jupiter.api.Assertions.fail;
 @ActiveProfiles("demo")
 class ApiV2SpecTest {
 
-    static final Path COMMITTED = Path.of("..", "docs", "oas", "hsm-core-service-v2.yaml").toAbsolutePath().normalize();
-    static final Path GENERATED = Path.of("target", "generated-openapi-v2.yaml");
+    static final Path COMMITTED = ModulePaths.resolve(ApiV2SpecTest.class, "..", "docs", "oas", "hsm-core-service-v2.yaml");
+    static final Path GENERATED = ModulePaths.resolve(ApiV2SpecTest.class, "target", "generated-openapi-v2.yaml");
 
     private static final String V1_SPEC = "/api/sensec/hsm/v1/openapi";
     private static final String V2_SPEC = "/api/sensec/hsm/v2/openapi";
@@ -151,7 +151,9 @@ class ApiV2SpecTest {
             Files.writeString(COMMITTED, yaml, StandardCharsets.UTF_8);
             return;
         }
-        if (!Files.exists(COMMITTED) || !Files.readString(COMMITTED).equals(yaml)) {
+        // Compared with \r removed, so a Windows checkout with CRLF endings still matches
+        // (.gitattributes keeps the file LF; this covers clones made before it existed).
+        if (!Files.exists(COMMITTED) || !Files.readString(COMMITTED).replace("\r", "").equals(yaml)) {
             fail("java/docs/oas/hsm-core-service-v2.yaml differs from the generated v2 spec. Review "
                     + GENERATED.toAbsolutePath() + " and copy it over the committed file (or run with -Dopenapi.update=true).");
         }
