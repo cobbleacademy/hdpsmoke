@@ -3,6 +3,7 @@ package com.hsm.client.deidjob;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import com.hsm.client.ModulePaths;
 import com.hsm.client.config.ClientProperties;
 import com.hsm.client.deid.DeidException;
 import com.hsm.client.deid.DeidValidationException;
@@ -453,11 +454,11 @@ class DeidJobTest {
         List<String> columns = List.of("id", "member_id", "first_name", "last_name", "email", "phone", "dob", "zip",
                 "card_number", "card_pin", "card_type", "amount", "status", "issued_date");
         for (String name : List.of("acme-fulfillment.yml", "zen-reporting.yml")) {
-            Path p = Path.of("config-examples/deid-profiles", name);
+            Path p = ModulePaths.resolve(DeidJobTest.class, "config-examples/deid-profiles", name);
             assertEquals(List.of(), com.hsm.client.deid.ProfileValidator.problems(
                     DeidJob.parseProfile(Files.readAllBytes(p)), columns), name);
         }
-        Path json = Path.of("config-examples/deid-profiles/json-source-example.yml");
+        Path json = ModulePaths.resolve(DeidJobTest.class, "config-examples/deid-profiles/json-source-example.yml");
         com.hsm.client.deid.DeidProfile jp = DeidJob.parseProfile(Files.readAllBytes(json));
         List<String> paths = jp.fields().stream().map(com.hsm.client.deid.DeidProfile.Field::name).toList();
         assertEquals(List.of(), com.hsm.client.deid.ProfileValidator.problems(jp, paths), "json-source-example.yml");

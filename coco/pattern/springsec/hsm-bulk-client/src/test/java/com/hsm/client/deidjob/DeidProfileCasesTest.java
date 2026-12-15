@@ -2,6 +2,7 @@ package com.hsm.client.deidjob;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.hsm.client.ModulePaths;
 import com.hsm.client.deid.DeidProfile;
 import com.hsm.client.deid.DeidValidationException;
 import com.hsm.client.deid.ProfileValidator;
@@ -30,7 +31,7 @@ class DeidProfileCasesTest {
     void everyProfileGivesTheRecordedResult() throws Exception {
         ObjectMapper om = new ObjectMapper();
         JsonNode doc = om.readTree(Files.readString(
-                Path.of("../hsm-crypto-client/src/test/resources/deid-profile-cases.json"), StandardCharsets.UTF_8));
+                ModulePaths.resolve(DeidProfileCasesTest.class, "../hsm-crypto-client/src/test/resources/deid-profile-cases.json"), StandardCharsets.UTF_8));
         List<String> wrong = new ArrayList<>();
         int n = 0;
         for (JsonNode c : doc.get("cases")) {
