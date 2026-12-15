@@ -45,10 +45,10 @@ import static org.junit.jupiter.api.Assertions.fail;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class OpenApiContractTest {
 
-    static final Path COMMITTED = Path.of("..", "..", "helm", "hsm-file-service", "openapi.yaml").toAbsolutePath().normalize();
-    static final Path GENERATED = Path.of("target", "generated-openapi.yaml");
-    static final Path COMMITTED_V2 = Path.of("..", "..", "helm", "hsm-file-service", "openapi-v2.yaml").toAbsolutePath().normalize();
-    static final Path GENERATED_V2 = Path.of("target", "generated-openapi-v2.yaml");
+    static final Path COMMITTED = ModulePaths.resolve(OpenApiContractTest.class, "..", "..", "helm", "hsm-file-service", "openapi.yaml");
+    static final Path GENERATED = ModulePaths.resolve(OpenApiContractTest.class, "target", "generated-openapi.yaml");
+    static final Path COMMITTED_V2 = ModulePaths.resolve(OpenApiContractTest.class, "..", "..", "helm", "hsm-file-service", "openapi-v2.yaml");
+    static final Path GENERATED_V2 = ModulePaths.resolve(OpenApiContractTest.class, "target", "generated-openapi-v2.yaml");
 
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final HttpClient HTTP = HttpClient.newHttpClient();
