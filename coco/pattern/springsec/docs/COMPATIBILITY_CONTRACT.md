@@ -176,6 +176,12 @@ length-prefixed frames, chunk payload markers). Pinned by golden files in
   `ApiV2SpecTest`, which compares against the committed `docs/oas/hsm-core-service-v2.yaml`.
   hsm-file-service is pinned by `OpenApiContractTest` (`helm/hsm-file-service/openapi.yaml`
   and `openapi-v2.yaml`).
+- **Line endings.** The repo's `.gitattributes` checks every text file out with LF on
+  every OS, so these comparisons give the same result on Windows. The tests also
+  ignore `\r` in the committed file and write their own output with `\n`, never the
+  OS line separator. The deid cross-check CSVs
+  (`hsm-crypto-client/src/test/resources/deid-crosscheck/expected/*.csv`) are marked
+  `-text`: they are compared byte for byte, line endings included.
 
 ## C11 Caller identity
 

@@ -220,7 +220,8 @@ docker run --rm -v "$PWD":/flyway/sql:ro flyway/flyway:12.4.0 \
 ```
 
 `info` lists what's applied, `repair` realigns V14, and `validate` (the check
-hsm-core runs at startup) must then pass. Then deploy (or restart) the new build.
+hsm-core runs at startup with `FLYWAY_MODE=migrate` or `validate`; `off` skips it)
+must then pass. Then deploy (or restart) the new build.
 The image tag matches the Flyway version in hsm-core's jar; any Flyway CLI of that
 version works the same.
 

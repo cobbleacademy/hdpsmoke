@@ -483,6 +483,42 @@ onboarding/de-boarding window closes) should be built as an admin endpoint
 when Tier 3 is approved, not operated as an ad hoc SQL step — even though
 it would be a trivially easy `UPDATE` to write by hand.
 
+## Schema migrations — `FLYWAY_MODE`
+
+The SQL in `hsm-core-service/src/main/resources/db/migration` always ships in the
+jar. Whether hsm-core applies it at startup is a setting, not a build choice:
+
+| `FLYWAY_MODE` | At startup | Use for |
+|---|---|---|
+| `migrate` (code default) | Applies pending migrations | Local runs; any database hsm-core may change itself |
+| `validate` | Applies nothing; fails startup if the database's Flyway history doesn't match the jar | Postgres where the DBAs apply the SQL **with Flyway** (CLI or a job), so `flyway_schema_history` exists |
+| `off` (Helm default) | Applies and checks nothing | Postgres where the DBAs apply the SQL themselves |
+
+- Demo mode always migrates its H2 store (`application-demo.yml`), whatever
+  `FLYWAY_MODE` says, and so do the tests.
+- Don't empty `db/migration` for a Postgres build. That produced a different jar per
+  environment and left the tests without a schema.
+- `db/migration-demo` is demo-only and is never applied outside demo mode.
+- Any other value fails startup.
+
+For a release with a new `V*.sql`, the DBAs apply it before deploying. With the
+Flyway CLI (same image tag as in `RUNBOOK.md`; `ACCESS_SCHEMA` holds the history):
+
+```bash
+cd java/hsm-core-service/src/main/resources/db/migration
+docker run --rm -v "$PWD":/flyway/sql:ro flyway/flyway:12.4.0 \
+  -url='jdbc:postgresql://<host>:5432/<database>?sslmode=require' \
+  -user='<db user>' -password="$DATABASE_PASSWORD" \
+  -schemas='<ACCESS_SCHEMA>' \
+  -placeholders.crypto_schema='<CRYPTO_SCHEMA>' -placeholders.access_schema='<ACCESS_SCHEMA>' \
+  -locations=filesystem:/flyway/sql \
+  info migrate
+```
+
+Applying the files by hand instead works too, with `${crypto_schema}` and
+`${access_schema}` replaced; then keep `FLYWAY_MODE=off`, since there is no history
+for `validate` to read.
+
 ## How to actually run these day-to-day
 
 Right now: hand-crafted HTTP calls (curl, Postman, an internal API client)
