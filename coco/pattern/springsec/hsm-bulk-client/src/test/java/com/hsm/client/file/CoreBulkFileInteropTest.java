@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.hsm.client.ModulePaths;
 import com.hsm.client.svc.SvcClient;
 import com.hsm.client.svc.SvcConfig;
 import com.hsm.crypto.DekManager;
@@ -103,7 +104,7 @@ class CoreBulkFileInteropTest {
 
     @BeforeAll
     static void startServices() throws Exception {
-        Path coreJar = Path.of("..", "hsm-core-service", "target", "hsm-core-service.jar").toAbsolutePath().normalize();
+        Path coreJar = ModulePaths.resolve(CoreBulkFileInteropTest.class, "..", "hsm-core-service", "target", "hsm-core-service.jar");
         Assumptions.assumeTrue(Files.exists(coreJar),
                 "Sibling service jar not built -- run `mvn -am package` from java/ first to exercise this test. "
                         + "Skipping (not failing): " + coreJar);
