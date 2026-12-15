@@ -165,6 +165,14 @@ hsm:
     ssl-ca-cert: ${DB_SSL_CA_CERT:}
     crypto-schema: ${CRYPTO_SCHEMA:public}
     access-schema: ${ACCESS_SCHEMA:public}
+  # What Flyway does at startup (FlywayModeConfig): migrate (apply pending
+  # migrations), validate (apply nothing, fail startup if the database's Flyway
+  # history doesn't match the jar) or off (touch nothing; the DBAs apply the SQL).
+  # The migrations stay in the jar in every mode -- don't empty db/migration for a
+  # Postgres build. Demo mode always migrates (application-demo.yml). The Helm
+  # charts set FLYWAY_MODE=off.
+  flyway:
+    mode: ${FLYWAY_MODE:migrate}
   jwt:
     public-key-pem: ${JWT_PUBLIC_KEY_PEM:}
     jwks-url: ${JWT_JWKS_URL:}

@@ -33,6 +33,10 @@ hsm:
   # DemoProfileEnvironmentPostProcessor triggered by DEMO_MODE=true) -- DEMO_MODE
   # can still override to false explicitly, though that combination is unusual.
   demo-mode: ${DEMO_MODE:true}
+  # Always migrate the H2 store, whatever FLYWAY_MODE says (a Helm deployment with
+  # demoMode=true still carries the chart's FLYWAY_MODE=off).
+  flyway:
+    mode: migrate
   splunk:
     enabled: ${SPLUNK_ENABLED:false}
   kek-rotation:
