@@ -27,7 +27,9 @@ public record HsmProperties(
         Redis redis,
         DekCache dekCache,
         ClassificationGovernance classificationGovernance,
-        DekNameRegistration dekNameRegistration
+        DekNameRegistration dekNameRegistration,
+        DekRetirement dekRetirement,
+        BreakGlass breakGlass
 ) {
 
     public record Azure(
@@ -162,6 +164,36 @@ public record HsmProperties(
             String cron,
             boolean enabled,
             int maxAgeHours
+    ) {
+    }
+
+    /**
+     * Retires rotated named DEKs whose kek_registry policy sets an expiry_mode, once
+     * their grace period has ended: moves them to edek_records_history (shred or
+     * escrow), destroys escrow copies whose retention has ended, and ends expired
+     * break-glass reactivations (V16, DekRetirementService). Defaults apply to
+     * registry rows that leave grace_days / escrow_retention_days unset.
+     */
+    public record DekRetirement(
+            String cron,
+            boolean enabled,
+            int defaultGraceDays,
+            int defaultEscrowRetentionDays
+    ) {
+    }
+
+    /**
+     * Escrow side of break-glass (V16). Off by default: with enabled=false a
+     * kek_registry row may not choose expiry_mode=escrow. escrowPublicKeyPem is the
+     * public half of the break-glass KEK (an RSA key in a separate vault or HSM);
+     * the service only ever wraps with it and has no way to unwrap. Reactivation is
+     * the out-of-band hsm-edek-migrate break-glass command, under an Azure PIM role.
+     */
+    public record BreakGlass(
+            boolean enabled,
+            String escrowKekName,
+            String escrowKekVersion,
+            String escrowPublicKeyPem
     ) {
     }
 

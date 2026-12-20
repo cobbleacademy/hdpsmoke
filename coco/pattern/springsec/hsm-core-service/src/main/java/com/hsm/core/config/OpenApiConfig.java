@@ -182,6 +182,12 @@ public class OpenApiConfig {
             openApi.getComponents().addSchemas(ERROR_SCHEMA, new ObjectSchema()
                     .addProperty("detail", new StringSchema().description("Human-readable reason"))
                     .addRequiredItem("detail"));
+            openApi.getComponents().addSchemas(KEY_GONE_SCHEMA, new ObjectSchema()
+                    .addProperty("detail", new StringSchema().description("Human-readable reason"))
+                    .addProperty("error", new StringSchema()._enum(List.of("key_retired", "key_destroyed")))
+                    .addProperty("recoverable", new io.swagger.v3.oas.models.media.BooleanSchema()
+                            .description("true for key_retired: break-glass can bring the key back for a few hours"))
+                    .addRequiredItem("detail").addRequiredItem("error").addRequiredItem("recoverable"));
             openApi.getPaths().forEach((rawPath, item) -> {
                 String path = prefixes.stream().filter(rawPath::startsWith).findFirst()
                         .map(p -> rawPath.substring(p.length())).orElse(rawPath);
@@ -199,6 +205,10 @@ public class OpenApiConfig {
                     if (NOT_FOUND_PATHS.contains(path)) {
                         addError(operation, "404", "The referenced record does not exist");
                     }
+                    if (GONE_PATHS.contains(path)) {
+                        addError(operation, "410", "The DEK was retired under its dek_name's expiry policy: "
+                                + "error key_retired (escrowed, recoverable by break-glass) or key_destroyed", KEY_GONE_SCHEMA);
+                    }
                     addError(operation, "500", "Unexpected server error");
                 });
             });
@@ -206,19 +216,27 @@ public class OpenApiConfig {
     }
 
     static final String ERROR_SCHEMA = "ErrorResponse";
+    static final String KEY_GONE_SCHEMA = "KeyGoneResponse";
+
+    /** Endpoints that answer 410 for a DEK retired under its name's expiry policy (V16). */
+    private static final Set<String> GONE_PATHS = Set.of("/decrypt");
 
     /** Endpoints whose handlers raise a 404 (ApiException NOT_FOUND) for the whole request. */
     private static final Set<String> NOT_FOUND_PATHS = Set.of(
             "/decrypt", "/admin/rotate-kek", "/admin/edek/{edekId}",
-            "/admin/apps/status", "/admin/apps/keys", "/admin/apps/mtls-cert");
+            "/admin/apps/status", "/admin/apps/keys", "/admin/apps/mtls-cert", "/admin/kek-registry/legal-hold");
 
     private static void addError(Operation operation, String status, String description) {
+        addError(operation, status, description, ERROR_SCHEMA);
+    }
+
+    private static void addError(Operation operation, String status, String description, String schema) {
         if (operation.getResponses() == null) {
             operation.setResponses(new ApiResponses());
         }
         operation.getResponses().putIfAbsent(status, new ApiResponse().description(description)
                 .content(new Content().addMediaType("application/json",
-                        new MediaType().schema(new Schema<>().$ref("#/components/schemas/" + ERROR_SCHEMA)))));
+                        new MediaType().schema(new Schema<>().$ref("#/components/schemas/" + schema)))));
     }
 
     @Bean
