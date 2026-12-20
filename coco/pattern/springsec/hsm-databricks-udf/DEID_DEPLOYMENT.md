@@ -288,7 +288,7 @@ GRANT SELECT, INSERT ON deid_surrogate TO deid_export;
 
 | Key | Name | Where its edek_id goes |
 |---|---|---|
-| Token key, one per vendor | `deid-<app>-<vendor>-tok` | The profile: `token-key-edek-id` |
+| Token key, one per vendor (`tokenize`, `fpe`, `siv`) | `deid-<app>-<vendor>-tok` | The profile: `token-key-edek-id`, or name it with `token-key-dek-name` |
 | Surrogate-table key, one per data owner | `deid-<app>-surrogate` | The job: `--surrogate-key-edek-id` |
 
 Run the init-key job once per key (edit `--name`):
@@ -298,6 +298,12 @@ Run the init-key job once per key (edit `--name`):
 rest is the same). The run output prints `{"edek_id": "…", "owner_app_id": "…",
 "reused": false}`. It needs the `dek_issue` scope. Keys created by the Kubernetes
 job's `--deid.init-key` work here too: they're the same named DEKs.
+
+A profile with `token-key-dek-name` needs no edek_id: each run takes the name's
+current DEK, so the name must be registered in hsm-core with `rotation_policy`
+`none` or `calendar` (java/docs/DEIDENTIFICATION.md section 7), and the job's app
+needs `dek_issue` as well as `dek_unwrap`. `fpe` and `siv` use `cryptography`'s
+AES-ECB and AES-SIV; the wheel already requires `cryptography>=42`.
 
 ## 8. Create, dry-run and schedule the job
 
