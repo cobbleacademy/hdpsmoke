@@ -67,6 +67,15 @@ data:
   NAMED_DEK_ROTATION_ENABLED: {{ .Values.config.namedDekRotationEnabled | quote }}
   NAMED_DEK_ROTATION_MAX_AGE_HOURS: {{ .Values.config.namedDekRotationMaxAgeHours | quote }}
 
+  DEK_RETIREMENT_ENABLED: {{ .Values.config.dekRetirementEnabled | quote }}
+  DEK_RETIREMENT_CRON: {{ .Values.config.dekRetirementCron | quote }}
+  DEK_RETIREMENT_DEFAULT_GRACE_DAYS: {{ .Values.config.dekRetirementDefaultGraceDays | quote }}
+  ESCROW_RETENTION_DAYS: {{ .Values.config.escrowRetentionDays | quote }}
+  BREAK_GLASS_ENABLED: {{ .Values.config.breakGlassEnabled | quote }}
+  BREAK_GLASS_KEK_NAME: {{ .Values.config.breakGlassKekName | quote }}
+  BREAK_GLASS_KEK_VERSION: {{ .Values.config.breakGlassKekVersion | quote }}
+  BREAK_GLASS_PUBLIC_KEY_PEM: {{ .Values.config.breakGlassPublicKeyPem | quote }}
+
   PBAC_ENABLED: {{ .Values.config.pbacEnabled | quote }}
   PLAINID_URL: {{ .Values.config.plainidUrl | quote }}
   PLAINID_API_KEY_SECRET_NAME: {{ .Values.config.plainidApiKeySecretName | quote }}

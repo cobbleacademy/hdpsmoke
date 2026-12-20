@@ -318,6 +318,29 @@ config:
   namedDekRotationCron: "0 3 * * *"
   namedDekRotationEnabled: "true"
   namedDekRotationMaxAgeHours: "720"
+  # Per-name policies (V16) live in kek_registry, not here: rotation_policy age (the
+  # default, uses maxAgeHours above), none, or calendar (UTC windows). See
+  # java/docs/KEK_LIFECYCLE.md "DEK rotation policy and retirement".
+
+  # Retirement sweep (V16): moves rotated DEKs of names with an expiry_mode past
+  # their grace period into edek_records_history (shred or escrow), ends break-glass
+  # reactivations, and destroys escrow copies past retention. Off by default: nothing
+  # has an expiry_mode until an admin sets one. Decrypts of a DEK past its grace
+  # answer 410 whether or not the sweep runs. Runs under the KEK-wrap job lock (one pod).
+  dekRetirementEnabled: "false"
+  dekRetirementCron: "30 3 * * *"
+  dekRetirementDefaultGraceDays: "30"
+  escrowRetentionDays: "2555"           # ~7 years; per name escrow_retention_days overrides
+
+  # Break-glass escrow (V16). Off by default. When on, expiry_mode escrow keeps each
+  # retired DEK wrapped under this RSA public key (RSA-OAEP-256); the service never
+  # holds the private key and needs no access to the escrow vault. Reactivation is
+  # the out-of-band "hsm-edek-migrate break-glass" CLI, run by an operator activated
+  # in Azure PIM (approver group: TODO-breakglass-approvers; at most 24 hours).
+  breakGlassEnabled: "false"
+  breakGlassKekName: ""                 # e.g. hsm-breakglass-kek, in the separate escrow vault
+  breakGlassKekVersion: ""              # the version whose public key is below
+  breakGlassPublicKeyPem: ""            # -----BEGIN PUBLIC KEY----- ... (public, not a secret)
 
   # PlainID PBAC — per-user policy gate for encrypt/decrypt.
   # When disabled (default), NullPBACClient is used (always permits).
