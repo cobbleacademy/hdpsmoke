@@ -34,6 +34,10 @@ class IssueResult:
     wrapped_dek_b64: str
     owner_app_id: str   # the record's true, permanent owner -- NOT always this caller; see cache.py
     reused: bool
+    # V16, only when asked for (issue_dek(..., with_policy=True)) and only for named DEKs:
+    # the name's rotation policy (age, none or calendar) and a calendar DEK's window end.
+    rotation_policy: str | None = None
+    valid_until: str | None = None
 
 
 @dataclass(slots=True)
@@ -84,7 +88,7 @@ class SvcClient:
             "Content-Type": "application/json",
         }
 
-    def issue_dek(self, dek_name: str, data_classification: str | None = None) -> IssueResult:
+    def issue_dek(self, dek_name: str, data_classification: str | None = None, with_policy: bool = False) -> IssueResult:
         """
         POST /dek/issue with a single item. Batched multi-item calls aren't
         exposed here -- one DEK is fetched per distinct dek_name, then cached
@@ -96,13 +100,15 @@ class SvcClient:
                 {"key": "1", "name": dek_name, "data_classification": data_classification}
             ]
         }
-        data = self._post("/dek/issue", body)
+        data = self._post("/dek/issue", body, {"X-Response-Detail": "full"} if with_policy else None)
         item = _first_result_or_raise(data, "items")
         return IssueResult(
             edek_id=item["edek_id"],
             wrapped_dek_b64=item["wrapped_dek_b64"],
             owner_app_id=item["owner_app_id"],
             reused=item.get("reused", False),
+            rotation_policy=item.get("rotation_policy"),
+            valid_until=item.get("valid_until"),
         )
 
     def unwrap_dek(self, edek_id: str) -> UnwrapResult:
@@ -112,10 +118,13 @@ class SvcClient:
         item = _first_result_or_raise(data, "items")
         return UnwrapResult(edek_id=item["edek_id"], wrapped_dek_b64=item["wrapped_dek_b64"], owner_app_id=item["owner_app_id"])
 
-    def _post(self, path: str, body: dict) -> dict:
+    def _post(self, path: str, body: dict, extra_headers: dict | None = None) -> dict:
         url = f"{self._config.base_url}{path}"
         v2 = self._config.api_version == "V2"
-        resp = self._session.post(url, json=_rename_keys(body, _camel) if v2 else body, headers=self._headers(),
+        headers = self._headers()
+        if extra_headers:
+            headers.update(extra_headers)
+        resp = self._session.post(url, json=_rename_keys(body, _camel) if v2 else body, headers=headers,
                                    timeout=self._config.request_timeout_seconds)
         if not resp.ok:
             detail = _extract_detail(resp)
