@@ -24,6 +24,15 @@ public record EdekMetadataResponse(
         String dekName,
         String currentDekName,
         OffsetDateTime createdAt,
-        OffsetDateTime rotatedAt
+        OffsetDateTime rotatedAt,
+        // V16: calendar window (calendar policy only), end of a break-glass
+        // reactivation, and for a retired DEK its history status (retired = an
+        // escrow copy is held, destroyed = no copy anywhere) and escrow end.
+        OffsetDateTime validFrom,
+        OffsetDateTime validUntil,
+        OffsetDateTime reactivatedUntil,
+        String retirementStatus,
+        OffsetDateTime retiredAt,
+        OffsetDateTime escrowUntil
 ) {
 }
