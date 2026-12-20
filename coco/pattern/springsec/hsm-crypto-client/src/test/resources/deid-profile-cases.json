@@ -2316,6 +2316,143 @@
     "z",
     "g"
    ]
+  },
+  {
+   "yaml": "# An expert-determination profile whose tokens change every calendar quarter\n# (java/docs/DEIDENTIFICATION.md sections 4.8, 4.9 and 7.2). The token key is named,\n# not pinned: deid-giftcard-lumen-tok is registered in kek_registry with\n#   rotation_policy: calendar, rotation_period: P3M, strict: true\n# so each run uses the current quarter's DEK and the manifest records its edek_id.\n# A name that rotates by age is refused: tokens must not change mid-window.\n#\n#   fpe  FF1: same length and layout (a card number still looks like one), reversible with the key\n#   siv  AES-SIV: a joinable token, reversible with the key, tamper-evident\n#\n# Both are derived from the value, so neither is allowed on an identifier under safe-harbor.\nid: lumen-quarterly\nversion: 1\nvendor: lumen-insights\nhipaa-basis: expert-determination\nexpert-report: \"ER-2026-014 (statistician's determination, on file with Privacy)\"\ntoken-key-dek-name: deid-giftcard-lumen-tok\ntoken-domain: member\nfields:\n  - { name: member_id,   phi: member-id,   method: siv }\n  - { name: card_number, phi: card-number, decrypt: true, method: fpe, domain: card, alphabet: digits }\n  - { name: phone,       phi: phone,       method: fpe, domain: phone, alphabet: digits }\n  - { name: card_pin,    method: drop }\n  - { name: zip,         phi: zip,         method: generalize, to: zip3 }\n  - { name: amount,      method: passthrough }\n  - { name: status,      method: passthrough }\noutput:\n  file: \"giftcards_lumen_{yyyyMMdd}.csv\"\n",
+   "columns": null,
+   "problems": [],
+   "outputs": [
+    "member_id",
+    "card_number",
+    "phone",
+    "card_pin",
+    "zip",
+    "amount",
+    "status"
+   ]
+  },
+  {
+   "yaml": "# An expert-determination profile whose tokens change every calendar quarter\n# (java/docs/DEIDENTIFICATION.md sections 4.8, 4.9 and 7.2). The token key is named,\n# not pinned: deid-giftcard-lumen-tok is registered in kek_registry with\n#   rotation_policy: calendar, rotation_period: P3M, strict: true\n# so each run uses the current quarter's DEK and the manifest records its edek_id.\n# A name that rotates by age is refused: tokens must not change mid-window.\n#\n#   fpe  FF1: same length and layout (a card number still looks like one), reversible with the key\n#   siv  AES-SIV: a joinable token, reversible with the key, tamper-evident\n#\n# Both are derived from the value, so neither is allowed on an identifier under safe-harbor.\nid: lumen-quarterly\nversion: 1\nvendor: lumen-insights\nhipaa-basis: expert-determination\nexpert-report: \"ER-2026-014 (statistician's determination, on file with Privacy)\"\ntoken-key-dek-name: deid-giftcard-lumen-tok\ntoken-domain: member\nfields:\n  - { name: member_id,   phi: member-id,   method: siv }\n  - { name: card_number, phi: card-number, decrypt: true, method: fpe, domain: card, alphabet: digits }\n  - { name: phone,       phi: phone,       method: fpe, domain: phone, alphabet: digits }\n  - { name: card_pin,    method: drop }\n  - { name: zip,         phi: zip,         method: generalize, to: zip3 }\n  - { name: amount,      method: passthrough }\n  - { name: status,      method: passthrough }\noutput:\n  file: \"giftcards_lumen_{yyyyMMdd}.csv\"\n",
+   "columns": [
+    "member_id",
+    "card_number",
+    "phone",
+    "card_pin",
+    "zip",
+    "amount",
+    "status"
+   ],
+   "problems": [],
+   "outputs": [
+    "member_id",
+    "card_number",
+    "phone",
+    "card_pin",
+    "zip",
+    "amount",
+    "status"
+   ]
+  },
+  {
+   "yaml": "id: t\nversion: 1\nvendor: v\nhipaa-basis: safe-harbor\ntoken-key-edek-id: 00000000-0000-4000-8000-000000000000\nfields:\n  - { name: m, phi: member-id, method: fpe, domain: member }\noutput:\n  file: \"t.csv\"\n",
+   "columns": null,
+   "problems": [
+    "field 'm' (phi: member-id): safe-harbor allows only drop or surrogate (a token is derived from the value, which §164.514(c) forbids)"
+   ],
+   "outputs": [
+    "m"
+   ]
+  },
+  {
+   "yaml": "id: t\nversion: 1\nvendor: v\nhipaa-basis: safe-harbor\ntoken-key-edek-id: 00000000-0000-4000-8000-000000000000\nfields:\n  - { name: m, phi: member-id, method: siv, domain: member }\noutput:\n  file: \"t.csv\"\n",
+   "columns": null,
+   "problems": [
+    "field 'm' (phi: member-id): safe-harbor allows only drop or surrogate (a token is derived from the value, which §164.514(c) forbids)"
+   ],
+   "outputs": [
+    "m"
+   ]
+  },
+  {
+   "yaml": "id: t\nversion: 1\nvendor: v\nhipaa-basis: minimum-necessary\nfields:\n  - { name: a, phi: account, method: fpe, domain: acct }\noutput:\n  file: \"t.csv\"\n",
+   "columns": null,
+   "problems": [
+    "field 'a': fpe needs token-key-edek-id or token-key-dek-name in the profile"
+   ],
+   "outputs": [
+    "a"
+   ]
+  },
+  {
+   "yaml": "id: t\nversion: 1\nvendor: v\nhipaa-basis: minimum-necessary\nfields:\n  - { name: a, phi: account, method: siv, domain: acct }\noutput:\n  file: \"t.csv\"\n",
+   "columns": null,
+   "problems": [
+    "field 'a': siv needs token-key-edek-id or token-key-dek-name in the profile"
+   ],
+   "outputs": [
+    "a"
+   ]
+  },
+  {
+   "yaml": "id: t\nversion: 1\nvendor: v\nhipaa-basis: minimum-necessary\ntoken-key-edek-id: 00000000-0000-4000-8000-000000000000\ntoken-key-dek-name: deid-x-tok\nfields:\n  - { name: a, phi: account, method: siv, domain: acct }\noutput:\n  file: \"t.csv\"\n",
+   "columns": null,
+   "structural": [
+    "set token-key-edek-id or token-key-dek-name, not both"
+   ]
+  },
+  {
+   "yaml": "id: t\nversion: 1\nvendor: v\nhipaa-basis: minimum-necessary\ntoken-key-dek-name: deid-x-tok\nfields:\n  - { name: a, phi: account, method: fpe, domain: acct, alphabet: hex }\noutput:\n  file: \"t.csv\"\n",
+   "columns": null,
+   "problems": [
+    "field 'a': fpe alphabet must be digits, upper, lower, alnum-upper, alnum-lower or alnum"
+   ],
+   "outputs": [
+    "a"
+   ]
+  },
+  {
+   "yaml": "id: t\nversion: 1\nvendor: v\nhipaa-basis: minimum-necessary\ntoken-key-dek-name: deid-x-tok\nfields:\n  - { name: a, phi: account, method: fpe }\noutput:\n  file: \"t.csv\"\n",
+   "columns": null,
+   "problems": [
+    "field 'a': fpe needs a domain (field domain or profile token-domain)"
+   ],
+   "outputs": [
+    "a"
+   ]
+  },
+  {
+   "yaml": "id: t\nversion: 1\nvendor: v\nhipaa-basis: minimum-necessary\ntoken-key-dek-name: deid-x-tok\nfields:\n  - { name: a, phi: account, method: siv, domain: acct, normalize: digits, prefix: \"x_\" }\n  - { name: b, method: fpe, domain: b, alphabet: alnum-upper }\noutput:\n  file: \"t.csv\"\n",
+   "columns": [
+    "a",
+    "b"
+   ],
+   "problems": [],
+   "outputs": [
+    "a",
+    "b"
+   ]
+  },
+  {
+   "yaml": "id: t\nversion: 1\nvendor: v\nhipaa-basis: minimum-necessary\ntoken-key-dek-name: deid-x-tok\nfields:\n  - { name: a, phi: account, method: siv, domain: acct, keep-last: 4 }\noutput:\n  file: \"t.csv\"\n",
+   "columns": null,
+   "problems": [
+    "field 'a': unknown option(s) for siv: keep-last"
+   ],
+   "outputs": [
+    "a"
+   ]
+  },
+  {
+   "yaml": "id: t\nversion: 1\nvendor: v\nhipaa-basis: minimum-necessary\ntoken-key-dek-name: deid-x-tok\nfields:\n  - { name: a, phi: account, method: fpe, domain: acct, alphabet: digits, as: acct_fpe }\noutput:\n  file: \"t.csv\"\n",
+   "columns": [
+    "a"
+   ],
+   "problems": [
+    "field 'a': unknown option(s) for fpe: as"
+   ],
+   "outputs": [
+    "a"
+   ]
   }
  ]
 }

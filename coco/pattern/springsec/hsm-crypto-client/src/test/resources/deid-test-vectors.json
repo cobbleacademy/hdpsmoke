@@ -1,5 +1,5 @@
 {
-  "description": "Pinned outputs of the de-identification algorithms for a fixed DEK. Computed independently (Python hmac/hashlib), not by the Java code. A change here means tokens or surrogate lookups would change for every vendor: never edit to make a test pass.",
+  "description": "Pinned outputs of the de-identification algorithms for a fixed DEK. Computed independently (Python hmac/hashlib), not by the Java code. A change here means tokens or surrogate lookups would change for every vendor: never edit to make a test pass. fpe and siv: FF1 from BouncyCastle's non-FIPS bcprov and an RFC 5297 SIV written separately from AesSiv, both checked against the NIST and RFC vectors first.",
   "dek_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
   "hkdf": [
     {
@@ -97,5 +97,23 @@
     "info_hex": "",
     "length": 42,
     "okm_hex": "8da4e775a563c18f715f802a063c5a31b8a11f5c5ee1879ec3454e5f3c738d2d9d201395faa4b61a96c8"
-  }
+  },
+  "fpe_key": {"label": "hsm-deid-fpe-ff1-v1", "key_hex": "8f2460fdfa7da4c04b805ef0818158357c760abf700d4070efd2d06560f40505"},
+  "siv_key": {"label": "hsm-deid-siv-v1", "length": 64, "key_hex": "5d9b154690cc05dd5bea793fd378429dcd52aa6b71220188b7aafc5542d9a7b7eee9003763ab8fbf19bb33db648ec73a32fb1323e89418d365ec54e4e0720b2e"},
+  "fpe": [
+    {"domain": "ssn", "alphabet": "digits", "value": "123-45-6789", "output": "477-30-3654"},
+    {"domain": "ssn", "alphabet": "digits", "value": "123456789", "output": "477303654"},
+    {"domain": "ssn", "alphabet": "digits", "value": "000-00-0001", "output": "894-70-2114"},
+    {"domain": "member", "alphabet": "digits", "value": "5555 4444 3333 1111", "output": "9597 2720 1303 1131"},
+    {"domain": "member", "alphabet": "alnum-upper", "value": "M1234567", "output": "HY2DRSUW"},
+    {"domain": "plate", "alphabet": "alnum", "value": "Ab-12cD", "output": "WH-0GyU"},
+    {"domain": "ssn-2027q1", "alphabet": "digits", "value": "123-45-6789", "output": "508-84-1436"}
+  ],
+  "siv": [
+    {"domain": "member", "value": "M1234567", "normalize": "trim", "token": "sv_Z4hG5BKUeW80nQHZ499HF6Q609fcJaKL"},
+    {"domain": "member", "value": " M1234567 ", "normalize": "trim", "token": "sv_Z4hG5BKUeW80nQHZ499HF6Q609fcJaKL"},
+    {"domain": "email", "value": "Jane.Doe@Example.com", "normalize": "trim", "token": "sv_7m0Rw06kPv2YDcX5Zj-GSJZnzcMv4RrN50JQlDXpw7VvgpRL"},
+    {"domain": "member", "value": "Ünïcødé", "normalize": "trim", "token": "sv_zIiXpwSNZeBh4oIud_Q2a_rH8gZozOKwd-SO"},
+    {"domain": "member", "value": "exactly-16-bytes", "normalize": "trim", "token": "sv_yuFpw-pN1hfzNDcRkNcnvVuvOhlkRB2gDseIdKiRDYM"}
+  ]
 }
