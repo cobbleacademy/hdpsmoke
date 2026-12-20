@@ -34,9 +34,14 @@ import java.util.function.Supplier;
  */
 public class SvcClient {
 
+    // Unknown response fields are ignored: hsm-core may add optional fields (contract
+    // C10 "additive"), and a reader must not fail on them (COMPATIBILITY_CONTRACT.md
+    // "ship readers first").
     private static final ObjectMapper V1_MAPPER = new ObjectMapper()
-            .setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE);
-    private static final ObjectMapper V2_MAPPER = new ObjectMapper();
+            .setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
+            .configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+    private static final ObjectMapper V2_MAPPER = new ObjectMapper()
+            .configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
 
     private final ObjectMapper mapper;
 
@@ -136,7 +141,14 @@ public class SvcClient {
      * side of this exact response (EncryptionService.ResolvedDek's javadoc
      * has the full story) the same round this field was added here.
      */
-    public record IssueResult(String key, String status, UUID edekId, String wrappedDekB64, String ownerAppId, String detail, boolean reused) {
+    public record IssueResult(String key, String status, UUID edekId, String wrappedDekB64, String ownerAppId, String detail,
+                              boolean reused, String rotationPolicy, String validUntil) {
+
+        /** Without the named DEK's policy fields (an older hsm-core, or an unnamed DEK). */
+        public IssueResult(String key, String status, UUID edekId, String wrappedDekB64, String ownerAppId, String detail,
+                           boolean reused) {
+            this(key, status, edekId, wrappedDekB64, ownerAppId, detail, reused, null, null);
+        }
     }
 
     public record UnwrapItem(String key, UUID edekId) {
@@ -153,14 +165,23 @@ public class SvcClient {
     }
 
     public List<IssueResult> issue(List<IssueItem> items) {
-        return post("/dek/issue", new ItemsRequest<>(items), IssueResult.class);
+        return post("/dek/issue", new ItemsRequest<>(items), IssueResult.class, false);
+    }
+
+    /**
+     * {@link #issue}, asking hsm-core for each named DEK's rotation policy and window
+     * end too ({@code X-Response-Detail: full}). An hsm-core older than V16 leaves
+     * {@link IssueResult#rotationPolicy()} null.
+     */
+    public List<IssueResult> issueWithPolicy(List<IssueItem> items) {
+        return post("/dek/issue", new ItemsRequest<>(items), IssueResult.class, true);
     }
 
     public List<UnwrapResult> unwrap(List<UnwrapItem> items) {
-        return post("/dek/unwrap", new ItemsRequest<>(items), UnwrapResult.class);
+        return post("/dek/unwrap", new ItemsRequest<>(items), UnwrapResult.class, false);
     }
 
-    private <T, R> List<R> post(String path, ItemsRequest<T> body, Class<R> resultType) {
+    private <T, R> List<R> post(String path, ItemsRequest<T> body, Class<R> resultType, boolean fullDetail) {
         try {
             String json = mapper.writeValueAsString(body);
             HttpRequest.Builder requestBuilder = HttpRequest.newBuilder(URI.create(config.baseUrl() + config.apiPrefix() + path))
@@ -171,6 +192,9 @@ public class SvcClient {
             // established at the TLS handshake, no bearer token needed or sent.
             if (tokenProvider != null) {
                 requestBuilder.header("Authorization", "Bearer " + tokenProvider.getBearerToken());
+            }
+            if (fullDetail) {
+                requestBuilder.header("X-Response-Detail", "full");
             }
             String id = correlationId == null ? null : correlationId.get();
             if (id != null && !id.isBlank()) {
