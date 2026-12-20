@@ -96,6 +96,18 @@ public class EdekRecord {
     @Column(name = "current_dek_name", length = 256)
     private String currentDekName;
 
+    // V16: the calendar window this DEK belongs to (calendar rotation policy only),
+    // and, for a row copied back from edek_records_history by the break-glass CLI,
+    // when that reactivation ends.
+    @Column(name = "valid_from")
+    private OffsetDateTime validFrom;
+
+    @Column(name = "valid_until")
+    private OffsetDateTime validUntil;
+
+    @Column(name = "reactivated_until")
+    private OffsetDateTime reactivatedUntil;
+
     protected EdekRecord() {
         // JPA
     }
@@ -240,5 +252,32 @@ public class EdekRecord {
     /** Call when this row rotates away from CURRENT -- clears the uniqueness-enforcing shadow column while leaving dekName (history) intact. */
     public void clearCurrentDekName() {
         this.currentDekName = null;
+    }
+
+    public OffsetDateTime getValidFrom() {
+        return validFrom;
+    }
+
+    public OffsetDateTime getValidUntil() {
+        return validUntil;
+    }
+
+    public void setWindow(OffsetDateTime validFrom, OffsetDateTime validUntil) {
+        this.validFrom = validFrom;
+        this.validUntil = validUntil;
+    }
+
+    public OffsetDateTime getReactivatedUntil() {
+        return reactivatedUntil;
+    }
+
+    /** Break-glass only (the CLI writes this column directly; tests use this setter). */
+    public void setReactivatedUntil(OffsetDateTime reactivatedUntil) {
+        this.reactivatedUntil = reactivatedUntil;
+    }
+
+    /** End of this row's useful life before retirement: its window end, else when it rotated. */
+    public OffsetDateTime lifeEnd() {
+        return validUntil != null ? validUntil : rotatedAt;
     }
 }

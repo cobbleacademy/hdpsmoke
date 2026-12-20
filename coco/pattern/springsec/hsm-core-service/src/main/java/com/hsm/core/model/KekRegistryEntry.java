@@ -68,6 +68,32 @@ public class KekRegistryEntry {
     @Column(name = "updated_at")
     private OffsetDateTime updatedAt;
 
+    // DEK lifecycle policy (V16). Meaningful on tier-1 rows (non-empty dekName)
+    // only; the defaults reproduce the behaviour before V16. See DekPolicy.
+    @Column(name = "rotation_policy", nullable = false, length = 16)
+    private String rotationPolicy = "age";
+
+    @Column(name = "rotation_period", length = 8)
+    private String rotationPeriod;
+
+    @Column(name = "strict_window", nullable = false)
+    private boolean strictWindow;
+
+    @Column(name = "grace_days")
+    private Integer graceDays;
+
+    @Column(name = "expiry_mode", length = 8)
+    private String expiryMode;
+
+    @Column(name = "escrow_retention_days")
+    private Integer escrowRetentionDays;
+
+    @Column(name = "legal_hold", nullable = false)
+    private boolean legalHold;
+
+    @Column(name = "expiry_effective_at")
+    private OffsetDateTime expiryEffectiveAt;
+
     protected KekRegistryEntry() {
         // JPA
     }
@@ -108,6 +134,56 @@ public class KekRegistryEntry {
 
     public OffsetDateTime getUpdatedAt() {
         return updatedAt;
+    }
+
+    public String getRotationPolicy() {
+        return rotationPolicy;
+    }
+
+    public String getRotationPeriod() {
+        return rotationPeriod;
+    }
+
+    public boolean isStrictWindow() {
+        return strictWindow;
+    }
+
+    public Integer getGraceDays() {
+        return graceDays;
+    }
+
+    public String getExpiryMode() {
+        return expiryMode;
+    }
+
+    public Integer getEscrowRetentionDays() {
+        return escrowRetentionDays;
+    }
+
+    public boolean isLegalHold() {
+        return legalHold;
+    }
+
+    public OffsetDateTime getExpiryEffectiveAt() {
+        return expiryEffectiveAt;
+    }
+
+    /** Replaces the lifecycle policy; KekRegistryService validates it first. */
+    public void setPolicy(String rotationPolicy, String rotationPeriod, boolean strictWindow, Integer graceDays,
+                          String expiryMode, Integer escrowRetentionDays, OffsetDateTime expiryEffectiveAt) {
+        this.rotationPolicy = rotationPolicy;
+        this.rotationPeriod = rotationPeriod;
+        this.strictWindow = strictWindow;
+        this.graceDays = graceDays;
+        this.expiryMode = expiryMode;
+        this.escrowRetentionDays = escrowRetentionDays;
+        this.expiryEffectiveAt = expiryEffectiveAt;
+        this.updatedAt = OffsetDateTime.now();
+    }
+
+    public void setLegalHold(boolean legalHold) {
+        this.legalHold = legalHold;
+        this.updatedAt = OffsetDateTime.now();
     }
 
     /** Composite primary key, mirrored by JpaRepository&lt;KekRegistryEntry, KekRegistryEntry.Key&gt;. */
