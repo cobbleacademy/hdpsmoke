@@ -31,6 +31,16 @@ public interface EdekRecordRepository extends JpaRepository<EdekRecord, UUID> {
     List<EdekRecord> findByRotationStatusAndCurrentDekNameIsNotNullAndCreatedAtBefore(
             RotationStatus rotationStatus, OffsetDateTime cutoff);
 
+    /** Calendar-policy rotation: current named rows whose window has ended (V16). */
+    List<EdekRecord> findByRotationStatusAndCurrentDekNameIsNotNullAndValidUntilLessThanEqual(
+            RotationStatus rotationStatus, OffsetDateTime now);
+
+    /** DekRetirementService: rotated rows of one name, the candidates for retirement. */
+    List<EdekRecord> findByAppIdAndDekNameAndRotationStatus(String appId, String dekName, RotationStatus rotationStatus);
+
+    /** DekRetirementService: break-glass reactivations whose time is up. */
+    List<EdekRecord> findByReactivatedUntilBefore(OffsetDateTime now);
+
     /** RotationService.rotateNamedDekIfStillCurrent: re-reads one rotation candidate under SELECT ... FOR UPDATE. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT e FROM EdekRecord e WHERE e.edekId = :edekId")

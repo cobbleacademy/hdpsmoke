@@ -3,6 +3,7 @@ package com.hsm.core.repository;
 import com.hsm.core.model.KekRegistryEntry;
 import org.springframework.data.jpa.repository.JpaRepository;
 
+import java.util.List;
 import java.util.Optional;
 
 public interface KekRegistryEntryRepository extends JpaRepository<KekRegistryEntry, KekRegistryEntry.Key> {
@@ -19,4 +20,7 @@ public interface KekRegistryEntryRepository extends JpaRepository<KekRegistryEnt
      */
     Optional<KekRegistryEntry> findFirstByDekNameAndDataClassificationAndAppIdNot(
             String dekName, String dataClassification, String appId);
+
+    /** DekRetirementService: every registered name that retires its rotated DEKs (V16). */
+    List<KekRegistryEntry> findByExpiryModeIsNotNull();
 }
