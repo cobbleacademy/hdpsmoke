@@ -254,6 +254,27 @@ hsm:
     cron: ${NAMED_DEK_ROTATION_CRON:0 3 * * *}
     enabled: ${NAMED_DEK_ROTATION_ENABLED:true}
     max-age-hours: ${NAMED_DEK_ROTATION_MAX_AGE_HOURS:720}
+  # Per-dek_name lifecycle (V16): kek_registry's rotation_policy picks age (the
+  # global max-age-hours above), none, or calendar windows; expiry_mode retires
+  # rotated DEKs to edek_records_history after their grace period. This job does
+  # the retiring, the escrow destruction and the end of break-glass reactivations,
+  # one pod at a time under the KEK-wrap lock. Defaults fill unset registry
+  # columns. See KEK_LIFECYCLE.md "DEK rotation policy and retirement".
+  dek-retirement:
+    cron: ${DEK_RETIREMENT_CRON:30 3 * * *}
+    enabled: ${DEK_RETIREMENT_ENABLED:true}
+    default-grace-days: ${DEK_RETIREMENT_DEFAULT_GRACE_DAYS:30}
+    # Placeholder until Legal confirms (7 years).
+    default-escrow-retention-days: ${ESCROW_RETENTION_DAYS:2555}
+  # Escrow for break-glass recovery. Off until security signs off and the
+  # break-glass KEK exists: with enabled=false, kek_registry refuses
+  # expiry_mode=escrow. The public key is the break-glass KEK's public half
+  # (PEM); the service wraps with it and can never unwrap.
+  break-glass:
+    enabled: ${BREAK_GLASS_ENABLED:false}
+    escrow-kek-name: ${BREAK_GLASS_KEK_NAME:}
+    escrow-kek-version: ${BREAK_GLASS_KEK_VERSION:}
+    escrow-public-key-pem: ${BREAK_GLASS_PUBLIC_KEY_PEM:}
   # Phase 1 (default)/Phase 2 toggle for data-classification governance -- see
   # ClassificationGovernanceService's javadoc and V15's migration comment.
   # false: unapproved (app_id, data_classification) combos on a fresh mint are
@@ -375,6 +396,12 @@ hsm:
       - pattern: /admin/kek-registry
         methods: [POST, DELETE, GET]
         authorities: [manage_kek_registry]
+
+      # Own scope (V16): a legal hold stops retirement and destruction of a
+      # dek_name's DEKs, a power for compliance, not for whoever registers names.
+      - pattern: /admin/kek-registry/legal-hold
+        methods: [POST]
+        authorities: [manage_legal_hold]
 
       # What the public /admin/health leaves out: vault and DB reachability, and when the
       # first KEK in use expires. For the operators who rotate or register KEKs.
