@@ -123,6 +123,10 @@ bcFips:
 # A setting in job.yml (client.job.type, client.deid.profile, client.deid.output.root)
 # overrides the matching environment variable here.
 # Two vendors means two releases with different deid.profile values.
+# The token key (tokenize, fpe, siv) is set in the profile itself: token-key-edek-id
+# pins one DEK; token-key-dek-name follows a kek_registry name whose rotation_policy
+# is none or calendar (a calendar name gives each window its own tokens). Nothing
+# to set here for either; the job's app needs a grant on the name.
 deid:
   enabled: false
   profilesConfigMap: ""        # required when enabled
