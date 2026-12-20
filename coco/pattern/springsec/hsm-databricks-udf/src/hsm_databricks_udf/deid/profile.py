@@ -10,6 +10,7 @@ Every message matches the Java one word for word.
 
 from __future__ import annotations
 
+import dataclasses
 import enum
 import re
 import uuid
@@ -32,10 +33,17 @@ class Method(enum.Enum):
     TOKENIZE = "tokenize"
     SURROGATE = "surrogate"
     PASSTHROUGH = "passthrough"
+    FPE = "fpe"   # FF1 format-preserving encryption: same length and character classes, reversible with the key
+    SIV = "siv"   # AES-SIV deterministic encryption: a joinable, reversible token
 
     @property
     def label(self) -> str:
         return self.value
+
+    @property
+    def uses_token_key(self) -> bool:
+        """Methods whose output is computed from the value with the profile's token key."""
+        return self in (Method.TOKENIZE, Method.FPE, Method.SIV)
 
     @property
     def id(self) -> str:
@@ -48,7 +56,7 @@ class Method(enum.Enum):
             if m.value == label:
                 return m
         raise ValueError("unknown method '" + label
-                         + "' (expected drop, mask, generalize, tokenize, surrogate or passthrough)")
+                         + "' (expected drop, mask, generalize, tokenize, surrogate, passthrough, fpe or siv)")
 
 
 class PhiGroup(enum.Enum):
@@ -144,7 +152,8 @@ class Output:
 
 
 _TOP_LEVEL_KEYS = frozenset({
-    "id", "version", "vendor", "hipaa-basis", "expert-report", "token-key-edek-id", "token-domain",
+    "id", "version", "vendor", "hipaa-basis", "expert-report", "token-key-edek-id", "token-key-dek-name",
+    "token-domain",
     "token-epoch", "surrogate-scope", "forbidden-fields", "fields", "output"})
 _FIELD_KEYS = frozenset({"name", "phi", "method", "decrypt", "domain"})
 _OUTPUT_KEYS = frozenset({"file", "rename", "delimiter", "line-ending", "formula-guard"})
@@ -163,12 +172,22 @@ class DeidProfile:
     basis: HipaaBasis
     expert_report: str | None
     token_key_edek_id: uuid.UUID | None
+    token_key_dek_name: str | None
     token_domain: str | None
     token_epoch: int
     surrogate_scope: str | None
     forbidden_fields: re.Pattern
     fields: tuple
     output: Output
+
+    @property
+    def uses_token_key(self) -> bool:
+        """Whether any field uses the token key (tokenize, fpe or siv)."""
+        return any(f.method.uses_token_key for f in self.fields)
+
+    def with_token_key_edek_id(self, edek_id: uuid.UUID) -> "DeidProfile":
+        """This profile with token-key-dek-name resolved to the edek_id the run uses."""
+        return dataclasses.replace(self, token_key_edek_id=edek_id)
 
     def output_name(self, f: Field) -> str:
         """Renamed, or the source name with a JSON path's ``[]`` left out."""
@@ -199,6 +218,9 @@ class DeidProfile:
                 token_key = _uuid(token_key_text)
             except ValueError:
                 problems.append("token-key-edek-id must be a UUID (an edek_id from --deid.init-key)")
+        token_key_dek_name = _optional_string(doc.get("token-key-dek-name"))
+        if token_key is not None and token_key_dek_name is not None:
+            problems.append("set token-key-edek-id or token-key-dek-name, not both")
         token_epoch = 1 if doc.get("token-epoch") is None else _integer(doc.get("token-epoch"), "token-epoch", problems)
 
         forbidden = None
@@ -214,7 +236,7 @@ class DeidProfile:
         if problems:
             raise DeidValidationError(problems)
         return DeidProfile(pid, version, vendor, basis, _optional_string(doc.get("expert-report")), token_key,
-                           _optional_string(doc.get("token-domain")), token_epoch,
+                           token_key_dek_name, _optional_string(doc.get("token-domain")), token_epoch,
                            _optional_string(doc.get("surrogate-scope")), forbidden, tuple(fields), output)
 
 

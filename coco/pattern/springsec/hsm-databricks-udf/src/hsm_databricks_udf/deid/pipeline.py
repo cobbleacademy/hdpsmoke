@@ -41,12 +41,12 @@ class Hsm(Protocol):
 
 
 def needs_hsm(profile: DeidProfile) -> bool:
-    return any(f.method is not Method.DROP and (f.decrypt or f.method in (Method.TOKENIZE, Method.SURROGATE))
+    return any(f.method is not Method.DROP and (f.decrypt or f.method.uses_token_key or f.method is Method.SURROGATE)
                for f in profile.fields)
 
 
 def needs_keys(profile: DeidProfile) -> bool:
-    return any(f.method in (Method.TOKENIZE, Method.SURROGATE) for f in profile.fields)
+    return any(f.method.uses_token_key or f.method is Method.SURROGATE for f in profile.fields)
 
 
 def needs_surrogate_table(profile: DeidProfile) -> bool:

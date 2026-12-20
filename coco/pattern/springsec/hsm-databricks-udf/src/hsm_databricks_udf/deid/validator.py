@@ -53,8 +53,8 @@ def problems(profile: DeidProfile, source_columns: Collection[str] | None) -> li
         if f.decrypt and f.method is Method.DROP:
             out.append(where + ": decrypt: true with drop has nothing to decrypt for; remove decrypt")
 
-        if f.method is Method.TOKENIZE and profile.token_key_edek_id is None:
-            out.append(where + ": tokenize needs token-key-edek-id in the profile")
+        if f.method.uses_token_key and profile.token_key_edek_id is None and profile.token_key_dek_name is None:
+            out.append(where + ": " + f.method.label + " needs token-key-edek-id or token-key-dek-name in the profile")
         if f.method is Method.SURROGATE and profile.surrogate_scope is None:
             out.append(where + ": surrogate needs surrogate-scope in the profile")
 
@@ -95,7 +95,7 @@ def _safe_harbor(f, generalize, where: str, out: list[str]) -> None:
         if f.method is not Method.SURROGATE:
             out.append(where + " (" + category + "): safe-harbor allows only drop or surrogate"
                        + (" (a token is derived from the value, which §164.514(c) forbids)"
-                          if f.method is Method.TOKENIZE else ""))
+                          if f.method.uses_token_key else ""))
     elif group is PhiGroup.BIRTH_DATE:
         if generalize is None or not generalize.is_birth_year:
             out.append(where + " (" + category + "): safe-harbor allows only drop or generalize to: birth-year"

@@ -77,6 +77,33 @@ class HsmCoreClient:
         svc, _ = self._client()
         return svc.issue_dek(dek_name)
 
+    def current_named_dek(self, dek_name: str):
+        """hsm-core's current DEK for a named token key, with the name's rotation policy."""
+        svc, _ = self._client()
+        return svc.issue_dek(dek_name, with_policy=True)
+
+
+TOKEN_KEY_POLICIES = frozenset({"none", "calendar"})
+
+
+def resolve_token_key(profile, hsm, run_id: str):
+    """
+    Resolves token-key-dek-name to hsm-core's current DEK for it, as DeidJob.resolveTokenKey.
+    Refused when the name rotates by age (or hsm-core is too old to say): an age rotation
+    would silently change every token the vendor has.
+    """
+    name = profile.token_key_dek_name
+    r = hsm.current_named_dek(name)
+    if r.rotation_policy is None:
+        raise RuntimeError("token-key-dek-name '" + name + "': hsm-core didn't report the name's rotation policy "
+                           "(it needs V16); pin token-key-edek-id instead")
+    if r.rotation_policy not in TOKEN_KEY_POLICIES:
+        raise RuntimeError("token-key-dek-name '" + name + "' rotates by " + r.rotation_policy
+                           + "; a token key must be registered with rotation_policy none or calendar")
+    log.info("deid_token_key run_id=%s dek_name=%s edek_id=%s rotation_policy=%s valid_until=%s", run_id, name,
+             r.edek_id, r.rotation_policy, r.valid_until)
+    return profile.with_token_key_edek_id(uuid.UUID(str(r.edek_id)))
+
 
 @dataclass
 class Settings:
@@ -157,8 +184,10 @@ class DeidJob:
 
             key_id = self._surrogate_key_id(profile)
             if pipeline.needs_hsm(profile) and self.hsm is None:
-                raise RuntimeError("the profile calls hsm-core (tokenize, surrogate or decrypt: true) but the job "
-                                   "has no hsm-core credentials")
+                raise RuntimeError("the profile calls hsm-core (tokenize, fpe, siv, surrogate or decrypt: true) but "
+                                   "the job has no hsm-core credentials")
+            if profile.token_key_dek_name is not None and profile.uses_token_key:
+                profile = resolve_token_key(profile, self.hsm, run_id)
             processor = BatchProcessor(profile, hsm=self.hsm, clock=self.clock, surrogate_key_edek_id=key_id,
                                        key_column=self.s.key_column)
             if pipeline.needs_surrogate_table(profile):

@@ -57,9 +57,17 @@ def build(profile: DeidProfile, reports: list[dict], run: Run, *, decrypted_edek
     m["started_at"] = instant(run.started_at)
     m["completed_at"] = instant(run.completed_at)
 
-    tokenize = any(f.method is Method.TOKENIZE for f in profile.fields)
+    tokenize = profile.uses_token_key
     surrogate = any(f.method is Method.SURROGATE for f in profile.fields)
-    m["keys"] = {"token": {"edek_id": str(profile.token_key_edek_id), "epoch": profile.token_epoch} if tokenize else None,
+    token = None
+    if tokenize:
+        # The key this run used: with a calendar token-key-dek-name it changes each
+        # window, and reversing fpe/siv output needs exactly this one.
+        token = {"edek_id": str(profile.token_key_edek_id)}
+        if profile.token_key_dek_name is not None:
+            token["dek_name"] = profile.token_key_dek_name
+        token["epoch"] = profile.token_epoch
+    m["keys"] = {"token": token,
                  "surrogate": {"edek_id": str(run.surrogate_key_edek_id)} if surrogate else None}
 
     fields, decrypted = [], []

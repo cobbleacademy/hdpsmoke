@@ -26,6 +26,9 @@ from .errors import DeidError
 TOKENIZE_LABEL = "hsm-deid-tokenize-v1"
 SURROGATE_LOOKUP_LABEL = "hsm-deid-surrogate-lookup-v1"
 SURROGATE_ENC_LABEL = "hsm-deid-surrogate-enc-v1"
+FPE_LABEL = "hsm-deid-fpe-ff1-v1"          # AES-256 for FF1, 32 bytes
+SIV_LABEL = "hsm-deid-siv-v1"              # AES-256-SIV, 64 bytes
+SIV_KEY_LENGTH = 64
 
 KEY_LENGTH = 32
 DEK_LENGTH = 32
@@ -68,8 +71,22 @@ class KeyProvider:
         self._lock = threading.Lock()
         self._closed = False
 
-    def key(self, edek_id: uuid.UUID, label: str) -> bytes:
-        return self.keys(edek_id, label)[0]
+    def key(self, edek_id: uuid.UUID, label: str, length: int = KEY_LENGTH) -> bytes:
+        if length == KEY_LENGTH:
+            return self.keys(edek_id, label)[0]
+        with self._lock:
+            if self._closed:
+                raise RuntimeError("KeyProvider is closed")
+            cache_key = str(edek_id) + "/" + label + "/" + str(length)
+            cached = self._derived.get(cache_key)
+            if cached is None:
+                dek = self._unwrap_checked(edek_id)
+                try:
+                    cached = bytearray(hkdf_sha256(bytes(dek), None, label.encode("utf-8"), length))
+                finally:
+                    dek[:] = bytes(len(dek))
+                self._derived[cache_key] = cached
+            return bytes(cached)
 
     def keys(self, edek_id: uuid.UUID, *labels: str) -> tuple:
         with self._lock:

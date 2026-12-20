@@ -1,7 +1,7 @@
 """
 The de-identification methods (java/docs/DEIDENTIFICATION.md section 4), as the
 Java transforms in com.hsm.client.deid.transform: drop, passthrough, mask,
-generalize and tokenize here; surrogate in ``surrogate.py``.
+generalize, tokenize, fpe and siv here; surrogate in ``surrogate.py``.
 
 Each transform has ``apply(value, record, stats)``: null in gives null out, an empty
 string stays empty, and a value that can't be transformed raises ``DeidError`` with
@@ -21,7 +21,8 @@ from importlib import resources
 
 from . import _java
 from .errors import DeidError
-from .keys import TOKENIZE_LABEL, KeyProvider, hmac_sha256
+from . import fpe_siv
+from .keys import FPE_LABEL, SIV_KEY_LENGTH, SIV_LABEL, TOKENIZE_LABEL, KeyProvider, hmac_sha256
 from .profile import DeidProfile, Field, Method
 
 
@@ -656,12 +657,119 @@ def token(key: bytes, prefix_bytes: bytes, normalized: str, prefix: str = "tk_")
     return prefix + base64.urlsafe_b64encode(mac[:TOKEN_BYTES]).rstrip(b"=").decode("ascii")
 
 
+# ---------------------------------------------------------------- fpe and siv
+
+_FPE_ALPHABETS = {
+    "digits": "0123456789",
+    "upper": "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+    "lower": "abcdefghijklmnopqrstuvwxyz",
+    "alnum-upper": "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+    "alnum-lower": "0123456789abcdefghijklmnopqrstuvwxyz",
+    "alnum": "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",
+}
+
+
+class FpeTransform:
+    """
+    FF1 format-preserving encryption (section 4.8), as FpeTransform.java: alphabet
+    characters are encrypted together, every other character stays in place.
+    Tweak = UTF-8(domain). Reversible with the key (``reverse``).
+    """
+
+    method = Method.FPE
+
+    def __init__(self, alphabet_label: str, key: bytes, domain: str):
+        self.alphabet_label = alphabet_label
+        self._chars = _FPE_ALPHABETS[alphabet_label]
+        self._key = key
+        self.domain = domain
+        self._tweak = domain.encode("utf-8")
+
+    @classmethod
+    def create(cls, o: FieldOptions, key: bytes, domain: str) -> "FpeTransform":
+        label = (o.string("alphabet", "digits") or "digits").lower()
+        if label not in _FPE_ALPHABETS:
+            raise ValueError("fpe alphabet must be digits, upper, lower, alnum-upper, alnum-lower or alnum")
+        o.reject_unknown("fpe")
+        return cls(label, key, domain)
+
+    def apply(self, value, record=None, stats=None):
+        return self._run(value, True)
+
+    def reverse(self, value):
+        """The original value of an fpe output, with the same key and domain."""
+        return self._run(value, False)
+
+    def _run(self, value, encrypt: bool):
+        if not value:
+            return value
+        positions = [i for i, ch in enumerate(value) if ch in self._chars]
+        radix = len(self._chars)
+        if len(positions) < fpe_siv.min_length(radix):
+            raise DeidError.bad_value("fpe needs at least %d characters from the %s alphabet, found %d"
+                                      % (fpe_siv.min_length(radix), self.alphabet_label, len(positions)))
+        numerals = [self._chars.index(value[i]) for i in positions]
+        out = (fpe_siv.ff1_encrypt if encrypt else fpe_siv.ff1_decrypt)(self._key, radix, self._tweak, numerals)
+        chars = list(value)
+        for i, n in zip(positions, out):
+            chars[i] = self._chars[n]
+        return "".join(chars)
+
+    def describe(self) -> dict:
+        return {"domain": self.domain, "alphabet": self.alphabet_label}
+
+
+class SivTransform:
+    """
+    AES-SIV deterministic encryption (section 4.9), as SivTransform.java:
+    prefix + base64url_nopad(AES-SIV(key, AD = UTF-8(domain), normalize(value))).
+    """
+
+    method = Method.SIV
+
+    def __init__(self, normalize: Normalize, prefix: str, key: bytes, domain: str):
+        self.normalize = normalize
+        self.prefix = prefix
+        self._key = key
+        self.domain = domain
+        self._ad = domain.encode("utf-8")
+
+    @classmethod
+    def create(cls, o: FieldOptions, key: bytes, domain: str) -> "SivTransform":
+        normalize = Normalize.from_label(o.string("normalize", "trim"))
+        prefix = o.string("prefix", "sv_")
+        o.reject_unknown("siv")
+        return cls(normalize, prefix, key, domain)
+
+    def apply(self, value, record=None, stats=None):
+        if not value:
+            return value
+        out = fpe_siv.siv_encrypt(self._key, self.normalize.apply(value).encode("utf-8"), self._ad)
+        return self.prefix + base64.urlsafe_b64encode(out).rstrip(b"=").decode("ascii")
+
+    def reverse(self, token):
+        """The normalized original value of an siv token, with the same key and domain."""
+        if not token:
+            return token
+        if not token.startswith(self.prefix):
+            raise DeidError.bad_value("not an siv token (no '" + self.prefix + "' prefix)")
+        body = token[len(self.prefix):]
+        try:
+            raw = base64.urlsafe_b64decode(body + "=" * (-len(body) % 4))
+            return fpe_siv.siv_decrypt(self._key, raw, self._ad).decode("utf-8")
+        except (ValueError, UnicodeDecodeError) as e:
+            raise DeidError.bad_value("siv token can't be decrypted with this key and domain (" + str(e) + ")") from None
+
+    def describe(self) -> dict:
+        return {"domain": self.domain, "normalize": self.normalize.label}
+
+
 # ---------------------------------------------------------------- registry
 
 def token_domain(profile: DeidProfile, f: Field) -> str:
     domain = f.domain if f.domain is not None else profile.token_domain
     if domain is None or not _java.strip(domain):
-        raise ValueError("tokenize needs a domain (field domain or profile token-domain)")
+        raise ValueError(f.method.label + " needs a domain (field domain or profile token-domain)")
     return domain
 
 
@@ -679,6 +787,10 @@ def check_options(profile: DeidProfile, f: Field) -> None:
         GeneralizeTransform.create(o)
     elif f.method is Method.TOKENIZE:
         TokenizeTransform.create(o, bytes(32), token_domain(profile, f))
+    elif f.method is Method.FPE:
+        FpeTransform.create(o, bytes(32), token_domain(profile, f))
+    elif f.method is Method.SIV:
+        SivTransform.create(o, bytes(SIV_KEY_LENGTH), token_domain(profile, f))
     elif f.method is Method.SURROGATE:
         SurrogateTransform.create(o, f.domain, "check", (bytes(32), bytes(32)), None)
 
@@ -711,11 +823,18 @@ def create(profile: DeidProfile, f: Field, *, keys: KeyProvider | None = None, c
         return GeneralizeTransform.create(o, clock, restricted_zip3)
     if keys is None:
         raise RuntimeError("this profile needs keys from hsm-core, but the run has no KeyProvider")
-    if f.method is Method.TOKENIZE:
+    if f.method.uses_token_key:
         if profile.token_key_edek_id is None:
-            raise RuntimeError("tokenize needs token-key-edek-id in the profile")
-        return TokenizeTransform.create(o, keys.key(profile.token_key_edek_id, TOKENIZE_LABEL),
-                                        token_domain(profile, f))
+            raise RuntimeError(f.method.label + (" needs token-key-edek-id or token-key-dek-name in the profile"
+                                                 if profile.token_key_dek_name is None else
+                                                 " needs token-key-dek-name resolved to an edek_id before the run"))
+        edek = profile.token_key_edek_id
+        domain = token_domain(profile, f)
+        if f.method is Method.TOKENIZE:
+            return TokenizeTransform.create(o, keys.key(edek, TOKENIZE_LABEL), domain)
+        if f.method is Method.FPE:
+            return FpeTransform.create(o, keys.key(edek, FPE_LABEL), domain)
+        return SivTransform.create(o, keys.key(edek, SIV_LABEL, SIV_KEY_LENGTH), domain)
     if surrogate_key_edek_id is None:
         raise RuntimeError("surrogate needs the surrogate-table key (surrogate-key-edek-id)")
     if profile.surrogate_scope is None:
