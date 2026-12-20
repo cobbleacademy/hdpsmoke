@@ -453,7 +453,7 @@ class DeidJobTest {
     void theExampleProfilesAreValid() throws IOException {
         List<String> columns = List.of("id", "member_id", "first_name", "last_name", "email", "phone", "dob", "zip",
                 "card_number", "card_pin", "card_type", "amount", "status", "issued_date");
-        for (String name : List.of("acme-fulfillment.yml", "zen-reporting.yml")) {
+        for (String name : List.of("acme-fulfillment.yml", "zen-reporting.yml", "lumen-quarterly.yml")) {
             Path p = ModulePaths.resolve(DeidJobTest.class, "config-examples/deid-profiles", name);
             assertEquals(List.of(), com.hsm.client.deid.ProfileValidator.problems(
                     DeidJob.parseProfile(Files.readAllBytes(p)), columns), name);
