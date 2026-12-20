@@ -87,7 +87,7 @@ How `/dek/issue` and `/dek/unwrap` hand a raw DEK to the calling app.
 
 ## C5 EDEK record (`edek_records`)
 
-Schema owner: **`hsm-core-service` Flyway** (`db/migration/V1…V15`), schema
+Schema owner: **`hsm-core-service` Flyway** (`db/migration/V1…V16`), schema
 `${CRYPTO_SCHEMA}`. Access tables (`app_registrations`, `app_grants`,
 `app_dek_grants`, `app_classification_grants`) live in `${ACCESS_SCHEMA}`.
 
@@ -103,6 +103,14 @@ Schema owner: **`hsm-core-service` Flyway** (`db/migration/V1…V15`), schema
 | `fingerprint` | C3; nullable |
 | `dek_name`, `current_dek_name` | named-DEK reuse; `idx_edek_current_name` is unique on `current_dek_name` (globally, since V14) |
 | `previous_kek_name`, `previous_kek_version`, `previous_edek_blob` | single-level undo buffer for rekey |
+| `valid_from`, `valid_until` (V16) | a calendar-policy DEK's window; NULL for every other row |
+| `reactivated_until` (V16) | set only on a break-glass reactivated row; the retirement sweep deletes the row after it |
+
+**V16 companions:** `edek_records_history` (retired DEKs: same `edek_id`, owner,
+`kek_name`, no live `edek_blob`; `escrow_blob` wrapped under the break-glass RSA
+key for `escrow`) and `break_glass_events`. A token whose `edek_id` is only in history
+answers `410` (C10), never `404`. A pre-V16 build ignores all of this: it reads none
+of the new columns, and with retirement off (Helm default) no row ever moves.
 
 Rules: **additive, nullable columns only** while two builds share the database;
 **only one release runs Flyway** during an overlap (the other runs with
@@ -166,7 +174,16 @@ length-prefixed frames, chunk payload markers). Pinned by golden files in
   [`ADMIN_OPERATIONS.md`](ADMIN_OPERATIONS.md).
 - Status codes: `201` encrypt, `200` others; `401` missing/invalid credentials,
   `403` scope/grant/app-id mismatch, `404` unknown path or record, `409` rotation
-  already running (admin), `422` validation and undecryptable input.
+  already running (admin), `410` the DEK was retired by its name's expiry policy
+  (V16: body `{"detail", "error": "key_retired"|"key_destroyed", "recoverable"}`; on
+  `/decrypt` for the request, on `/decrypt/batch` and `/dek/unwrap` per item),
+  `422` validation and undecryptable input.
+- **New response fields are opt-in.** `/dek/issue` items gained `rotation_policy` and
+  `valid_until` (V16), returned only with `X-Response-Detail: full`, because
+  hsm-crypto-client builds before V16 rejected unknown response fields. From V16 the
+  Java client's mappers ignore unknown fields (`SvcClient`), and the Python client
+  always did, so later additions only need a client release first ("ship readers
+  first").
 - **hsm-core-service error body: `{"detail": "<message>"}`.** hsm-file-service
   uses its own `{"error_code", "message", "request_id"}` (see `FILE_SERVICE.md`). The
   chassis error format must keep both available until every client has migrated.

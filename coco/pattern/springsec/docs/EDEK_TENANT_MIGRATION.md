@@ -46,6 +46,18 @@ only rows with `rotation_status` `current`, while this move needs every row
 | `previous_edek_blob`, `previous_kek_name`, `previous_kek_version` | **Cleared** (NULL) | The rekey undo buffer; it points to A's KEK, which B can't use |
 | `algorithm`, `encoding`, `fingerprint`, `data_classification`, `dek_name`, `current_dek_name`, `rotation_status`, `created_at`, `rotated_at` | **The same** | `fingerprint` comes from the ciphertext's IV and tag, not from the environment |
 
+**V16 columns** `valid_from`, `valid_until` and `reactivated_until` are copied as
+they are (staged with the row, part of its source hash). Both sides must be at V16
+or later. `analyze` reports any row with `reactivated_until` set as a problem: end
+the break-glass reactivation (`break-glass end`) and let A's retirement sweep remove
+it before the move.
+
+**`edek_records_history` and `break_glass_events` are not moved by the tool.**
+Retired rows have no live DEK to re-wrap. Escrow copies are wrapped under the
+break-glass RSA key, which doesn't depend on the tenant's KEK; copy both tables with
+reviewed SQL if B must keep answering `410 key_retired` (rather than `404`) and keep
+break-glass possible, and give B the same escrow vault access.
+
 **Rows with `rotation_status` `rotated` must move too.** Named-DEK rotation
 creates a new DEK for new data, but older ciphertext still names the old
 `edek_id`, and `DekUnwrapService` looks a row up by ID whatever its status.

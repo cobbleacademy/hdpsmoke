@@ -338,6 +338,13 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '410':
+          description: 'The DEK was retired under its dek_name''s expiry policy: error key_retired (escrowed, recoverable
+            by break-glass) or key_destroyed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyGoneResponse'
         '500':
           description: Unexpected server error
           content:
@@ -472,6 +479,60 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: app_id claim does not match X-App-ID, app unknown or inactive, scope not permitted, or no grant
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Unexpected server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /admin/kek-registry/legal-hold:
+    post:
+      tags:
+      - Admin
+      operationId: setLegalHold
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LegalHoldRequest'
+        required: true
+      responses:
+        '200':
+          description: Hold set or cleared
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KekRegistryEntryResponse'
+        '400':
+          description: Malformed JSON body, a wrong value type, or (v2) an unknown field
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Request validation failed (missing or invalid field, request-level rule)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Missing or invalid bearer token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: app_id claim does not match X-App-ID, app unknown or inactive, scope not permitted, or no grant
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: The referenced record does not exist
           content:
             application/json:
               schema:
@@ -1411,6 +1472,11 @@ components:
           type: string
         reused:
           type: boolean
+        rotationPolicy:
+          type: string
+        validUntil:
+          type: string
+          format: date-time
     BatchDecryptItem:
       properties:
         key:
@@ -1541,19 +1607,20 @@ components:
       required:
       - fromKekName
       - toKekName
-    KekRegistryEntryRequest:
+    LegalHoldRequest:
       properties:
         appId:
           type: string
           minLength: 1
         dekName:
           type: string
-        dataClassification:
-          type: string
-        kekName:
-          type: string
+          minLength: 1
+        legalHold:
+          type: boolean
       required:
       - appId
+      - dekName
+      - legalHold
     KekRegistryEntryResponse:
       properties:
         appId:
@@ -1570,6 +1637,52 @@ components:
         updatedAt:
           type: string
           format: date-time
+        rotationPolicy:
+          type: string
+        rotationPeriod:
+          type: string
+        strict:
+          type: boolean
+        graceDays:
+          type: integer
+          format: int32
+        expiryMode:
+          type: string
+        escrowRetentionDays:
+          type: integer
+          format: int32
+        legalHold:
+          type: boolean
+        expiryEffectiveAt:
+          type: string
+          format: date-time
+    KekRegistryEntryRequest:
+      properties:
+        appId:
+          type: string
+          minLength: 1
+        dekName:
+          type: string
+        dataClassification:
+          type: string
+        kekName:
+          type: string
+        rotationPolicy:
+          type: string
+        rotationPeriod:
+          type: string
+        strict:
+          type: boolean
+        graceDays:
+          type: integer
+          format: int32
+        expiryMode:
+          type: string
+        escrowRetentionDays:
+          type: integer
+          format: int32
+      required:
+      - appId
     GrantRequest:
       properties:
         granteeAppId:
@@ -1771,6 +1884,23 @@ components:
         rotatedAt:
           type: string
           format: date-time
+        validFrom:
+          type: string
+          format: date-time
+        validUntil:
+          type: string
+          format: date-time
+        reactivatedUntil:
+          type: string
+          format: date-time
+        retirementStatus:
+          type: string
+        retiredAt:
+          type: string
+          format: date-time
+        escrowUntil:
+          type: string
+          format: date-time
     DekGrantListResponse:
       properties:
         grants:
@@ -1791,6 +1921,24 @@ components:
           description: Human-readable reason
       required:
       - detail
+    KeyGoneResponse:
+      type: object
+      properties:
+        detail:
+          type: string
+          description: Human-readable reason
+        error:
+          type: string
+          enum:
+          - key_retired
+          - key_destroyed
+        recoverable:
+          type: boolean
+          description: 'true for key_retired: break-glass can bring the key back for a few hours'
+      required:
+      - detail
+      - error
+      - recoverable
   securitySchemes:
     bearerAuth:
       type: http

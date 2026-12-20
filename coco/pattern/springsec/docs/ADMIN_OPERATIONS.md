@@ -301,6 +301,48 @@ curl -X POST "$BASE/admin/kek-registry" \
   instead (see the 3-tier resolution in `KekRegistryService`). Those name no
   `dek_name`, so they register nothing and several apps may each have one.
 
+### Rotation and expiry policy per `dek_name` (V16)
+
+The same call takes the name's DEK lifecycle policy (design: KEK_LIFECYCLE.md
+section 8). All optional; a field left out keeps its current value; only on a
+`dek_name` row:
+
+| Field | Values | Default |
+|---|---|---|
+| `rotation_policy` | `age`, `none`, `calendar` | `age` |
+| `rotation_period` | `P1M`, `P3M`, `P6M`, `P1Y` (calendar only) | |
+| `strict` | rotate on the first request after the window ends (calendar only) | `false` |
+| `expiry_mode` | `shred`, `escrow` (escrow needs break-glass enabled) | none |
+| `grace_days` | days a rotated DEK still decrypts before it retires | `DEK_RETIREMENT_DEFAULT_GRACE_DAYS` (30) |
+| `escrow_retention_days` | days an escrow copy is kept | `ESCROW_RETENTION_DAYS` (2555) |
+
+```bash
+curl -X POST "$BASE/admin/kek-registry" -H "Authorization: Bearer $OPS_ADMIN_TOKEN" -H "X-App-ID: ops-admin" \
+  -H "Content-Type: application/json" \
+  -d '{"app_id":"giftcard-svc","dek_name":"deid-giftcard-lumen-tok","kek_name":"kek-giftcard",
+       "rotation_policy":"calendar","rotation_period":"P3M","strict":true}'
+```
+
+422 for an invalid combination (period without calendar, expiry with `none`,
+escrow while break-glass is off) or a change that would shorten something already
+promised (smaller `grace_days` or `escrow_retention_days`, escrow to shred).
+
+**Legal hold** — `POST /admin/kek-registry/legal-hold`, its own scope
+`manage_legal_hold` (ops-admin in demo). While set, the name's DEKs don't retire,
+decrypts keep working, and escrow copies aren't destroyed. Audit
+`legal_hold_changed`.
+
+```bash
+curl -X POST "$BASE/admin/kek-registry/legal-hold" -H "Authorization: Bearer $OPS_ADMIN_TOKEN" -H "X-App-ID: ops-admin" \
+  -H "Content-Type: application/json" -d '{"app_id":"payments-svc","dek_name":"customers.email","legal_hold":true}'
+# -> 200 {... "legal_hold": true ...}; 404 when the name isn't registered to that app
+```
+
+`GET /admin/edek/{edekId}` also answers for a retired DEK (from
+`edek_records_history`), with `retirement_status` (`retired` or `destroyed`),
+`retired_at` and `escrow_until`, and shows `valid_from`, `valid_until` and
+`reactivated_until` for any DEK.
+
 ### Only registered `dek_name`s
 
 `hsm.dek-name-registration.mode` (env `DEK_NAME_REGISTRATION_MODE`, Helm

@@ -77,6 +77,26 @@ above, ideally more often given this is the higher-consequence target):
 - [ ] Time the restore — this is your actual RTO for this component, not
       whatever number is in a document until it's been measured
 
+**V16 tables in the same backup.** `edek_records_history` (retired DEKs, and the
+escrow copies wrapped under the break-glass KEK) and `break_glass_events` live in
+the crypto schema and are restored with it. A point-in-time restore to before a
+retirement sweep brings retired rows back into `edek_records`; the next sweep
+retires them again (same edek_ids, so nothing duplicates), but a shredded DEK
+restored this way is decryptable until then. Treat a restore across a shred as a
+data-retention event and run the sweep (or leave `DEK_RETIREMENT_ENABLED` on) right
+after.
+
+## Tier 0: break-glass escrow KEK (separate vault)
+
+The RSA key that escrow copies are wrapped under lives in its own Key Vault / Managed
+HSM, not the service's. Lose it and every `key_retired` DEK becomes
+`key_destroyed` in practice. Back it up and drill it like the service KEK (above),
+with soft delete and purge protection on. The service holds only its public key
+(`BREAK_GLASS_PUBLIC_KEY_PEM`); rotating it means a new version, the new PEM in
+Helm, and keeping the old version enabled until every escrow copy under it is
+past `escrow_until` (`SELECT escrow_kek_version, count(*) FROM edek_records_history
+WHERE status = 'retired' GROUP BY 1`).
+
 ## Tier 1: CEK secrets (Key Vault Secrets)
 
 ```bash

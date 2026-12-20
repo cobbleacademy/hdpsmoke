@@ -19,7 +19,7 @@ process (MFT/SFTP). This job doesn't deliver files.
 | **One run** | One profile → one CSV file + `<file>.manifest.json` |
 | **Sources** | Database table or query (JDBC), CSV file, JSON file (JSON Lines or a JSON array) |
 | **Output** | CSV (UTF-8, RFC 4180), written to local disk, ADLS or Blob through the existing `hsm-file-store` adapters |
-| **Methods** | `drop` (default for anything unlisted), `mask`, `generalize`, `tokenize`, `surrogate`, plus `passthrough` |
+| **Methods** | `drop` (default for anything unlisted), `mask`, `generalize`, `tokenize`, `surrogate`, `fpe`, `siv`, plus `passthrough` |
 | **Vendors** | One profile per vendor. A vendor-specific token key goes in the profile, so tokens differ between vendors. |
 | **Where it runs** | `hsm-bulk-client`, new job type `DEID` (`JOB_TYPE=DEID`), as a Kubernetes Job (`helm/hsm-bulk-client-job`). On Databricks: a Python job reading Delta tables and writing to a volume (section 17) |
 | **Where the logic lives** | `hsm-crypto-client`, package `com.hsm.client.deid`. On Databricks: `hsm-databricks-udf`, package `hsm_databricks_udf.deid`, matching it exactly (section 17.2) |
@@ -200,6 +200,53 @@ Card PINs, CVVs and activation or security codes are **never** exported:
   `shipping_zip` doesn't.
 - The output header is checked again before writing.
 
+### 4.8 `fpe`: format-preserving encryption (FF1)
+
+```
+ssn=123-45-6789   →   477-30-3654        card=5555 4444 3333 1111   →   9597 2720 1303 1131
+```
+
+```
+key   = HKDF-SHA256(token DEK, info = "hsm-deid-fpe-ff1-v1", L = 32)     -- AES-256
+out   = FF1(key, tweak = UTF-8(domain), the value's alphabet characters), others kept in place
+```
+
+- **Same shape:** same length; alphabet characters stay in the alphabet, others
+  (dashes, spaces) stay where they were. The output passes the same format checks,
+  so a vendor's system takes it unchanged.
+- **Consistent and reversible:** the same value, key and domain give the same output;
+  the key holder can reverse it (`FpeTransform.reverse`). The vendor can't.
+- **`alphabet`:** `digits` (default), `upper`, `lower`, `alnum-upper`, `alnum-lower`,
+  `alnum` (mixed case).
+- **Minimum:** FF1 (NIST SP 800-38G Rev. 1) needs at least 1,000,000 possible values:
+  6 digits, or 4 characters of `alnum-upper`. A shorter value fails the run.
+- Runs in BC-FIPS (approved FF1). Rejected on identifier fields in `safe-harbor`
+  profiles, as `tokenize`.
+
+### 4.9 `siv`: deterministic encryption (AES-SIV)
+
+```
+member_id=M1234567   →   sv_Z4hG5BKUeW80nQHZ499HF6Q609fcJaKL
+```
+
+```
+key   = HKDF-SHA256(token DEK, info = "hsm-deid-siv-v1", L = 64)         -- AES-256-SIV
+token = "sv_" + base64url_nopad( AES-SIV(key, AD = UTF-8(domain), normalize(value)) )
+```
+
+- Like `tokenize`, the same value, key and domain give the same token, so vendors can
+  join on it. Unlike `tokenize`, the key holder can turn it back into the value and
+  any changed token is detected.
+- The token is 16 bytes longer than the value (before base64), so it shows the
+  value's length.
+- `normalize` and `prefix` as `tokenize`. Rejected on identifier fields in
+  `safe-harbor` profiles.
+- RFC 5297, built from AES-CMAC and AES-CTR in BC-FIPS.
+
+**`tokenize`, `fpe` or `siv`?** `tokenize` when nobody should ever get the value back.
+`fpe` when the output must look like the input. `siv` when we need to map vendor
+results back to our records without keeping a table (otherwise `surrogate`).
+
 ## 5. How it runs
 
 ```
@@ -305,7 +352,7 @@ Further rules:
   at profile approval, not in code.
 - **`expert-determination`** must carry `expert-report: <ref>`.
 - **Never-export fields** (section 4.7) apply to every basis.
-- **A `tokenize` field** requires `token-key-edek-id`. **A `surrogate`
+- **A `tokenize`, `fpe` or `siv` field** requires `token-key-edek-id` or `token-key-dek-name` (not both). **A `surrogate`
   field** requires `surrogate-scope` and the surrogate table.
 - **`decrypt: true`** is rejected with `drop` (there's nothing to decrypt
   for) and on never-export fields. With `passthrough` it sends the
@@ -382,7 +429,7 @@ HMAC, HKDF and AES-GCM all run in BC-FIPS.
 
 | Key | Named DEK | Where it's set | HKDF label | Needed when |
 |---|---|---|---|---|
-| Token key | `deid-<app>-<vendor>-tok` (one per vendor) | Profile: `token-key-edek-id` | `hsm-deid-tokenize-v1` | The profile uses `tokenize` |
+| Token key | `deid-<app>-<vendor>-tok` (one per vendor) | Profile: `token-key-edek-id` or `token-key-dek-name` | `hsm-deid-tokenize-v1`, `hsm-deid-fpe-ff1-v1`, `hsm-deid-siv-v1` (L = 64) | The profile uses `tokenize`, `fpe` or `siv` |
 | Surrogate-table key | `deid-<app>-surrogate` (one per data owner) | Job config: `client.deid.surrogate.key-edek-id` | `hsm-deid-surrogate-lookup-v1`, `hsm-deid-surrogate-enc-v1` | The profile uses `surrogate` |
 
 **Creating a key.** `hsm-bulk-client --deid.init-key --name <dek-name>` calls
@@ -399,6 +446,19 @@ HMAC, HKDF and AES-GCM all run in BC-FIPS.
 
 **Changing a vendor's token key** is a deliberate step: create a new key,
 update the profile, raise `token-epoch`, tell the vendor.
+
+**Or name it: `token-key-dek-name` (V16).** Instead of pinning, a profile can name the
+key. Each run asks hsm-core for the name's current DEK (`/dek/issue` with
+`X-Response-Detail: full`) and uses it; the manifest records the `edek_id` used and
+the `dek_name`. The name must be registered with `rotation_policy` `none` (never
+changes, like a pinned key) or `calendar` (each window, e.g. each quarter with
+`P3M`, gets its own DEK, so tokens change on the window boundary and are valid for
+that window only). A name that rotates by `age`, or an hsm-core too old to report
+the policy, fails the run before any record is read. Set one of
+`token-key-edek-id` or `token-key-dek-name`, not both. Reversing `fpe`/`siv` output
+needs the manifest's `edek_id` for that run. If the name has an `expiry_mode`, a
+retired window's key answers 410 (`HsmCryptoClient.KeyGoneException`); escrowed keys
+come back only through break-glass (KEK_LIFECYCLE.md section 8).
 
 **Access:** the job's `app_id` must own the DEK or hold a decrypt grant on it,
 with the `dek_unwrap` scope (and `dek_issue` to create keys); see
@@ -667,7 +727,8 @@ registration.
 
 | Profile uses | Calls | `allowed_scopes` |
 |---|---|---|
-| `tokenize`, `surrogate`, and/or `decrypt: true` | `/dek/unwrap` | `dek_unwrap` |
+| `tokenize`, `fpe`, `siv`, `surrogate`, and/or `decrypt: true` | `/dek/unwrap` | `dek_unwrap` |
+| `token-key-dek-name` | `/dek/issue` (resolves the name's current DEK) | `dek_issue` |
 | Creating its own keys (`--deid.init-key`) | `/dek/issue` | add `dek_issue`; it can be removed once the keys exist |
 | Only `drop` / `mask` / `generalize` / `passthrough` on plain columns | none | no registration |
 

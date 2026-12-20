@@ -952,6 +952,63 @@ officer's agreement), regenerate with
 `mvn -pl hsm-bulk-client test -Dtest=DeidCrossCheckTest -Ddeid.crosscheck.write=true`
 and run `hsm-databricks-udf/tests/deid/spark/run-tests.sh`.
 
+## Break-glass: reactivating a retired DEK
+
+For a DEK retired with `expiry_mode: escrow` (decrypt answers
+`410 {"error":"key_retired","recoverable":true}`). A `key_destroyed` DEK (shred, or
+escrow past retention) can't be brought back. Design: KEK_LIFECYCLE.md section 8.
+
+**Before:**
+
+1. A ticket with the business reason, and approval from `TODO-breakglass-approvers`.
+2. The operator activates the PIM role on the **escrow** vault (Key Vault Crypto
+   User on the break-glass KEK only) for the length of the task.
+3. A `bg.properties` file (see `BreakGlassConfig`): `service.*` for hsm-core's
+   database and its KEK vault, `escrow.*` for the separate escrow vault (usually
+   `escrow.credential=default`, the operator's PIM-activated identity), optional
+   `max-hours` (never above 24). The DB password comes from the environment
+   variable that `service.password-env` names.
+
+**Run** (the hsm-edek-migrate jar):
+
+```bash
+java -jar hsm-edek-migrate.jar break-glass status --config bg.properties --edek-id <id>
+java -jar hsm-edek-migrate.jar break-glass reactivate --config bg.properties --edek-id <id> --hours 4 --operator <upn> --reason "<why>" --ticket <INC-…>
+```
+
+- `reactivate` unwraps the escrow copy in the escrow vault, wraps the DEK under the
+  service's KEK (latest version), inserts a rotated `edek_records` row with
+  `reactivated_until`, and writes a `break_glass_events` row, in one transaction.
+  It prints a `break_glass_audit` JSON line; forward it to Splunk with the ticket.
+- The owner app decrypts as usual until `reactivated_until`. Then decrypt answers
+  410 again and the next retirement sweep deletes the hot row
+  (`break_glass_reactivation_ended`). The history row and escrow copy are untouched.
+- Finished early: `break-glass end --config bg.properties --edek-id <id> --operator <upn> --reason "<why>"`.
+- Exit codes: 0 done, 1 stopped (database or vault error, nothing written), 2 usage
+  or settings, 3 refused (not escrowed, retention ended, already reactivated).
+
+**After:** deactivate the PIM role; attach the audit line and `status` output to
+the ticket.
+
+## DEK retirement sweep failed or skipped
+
+`dek_retirement_completed status=partial_failure|aborted`, a non-zero `skipped`, or
+`dek_retirement_row_failed edek_id=… phase=…`:
+
+- `dek_retirement_row_skipped reason=escrow_unavailable` (counted as skipped): the name is `escrow` but
+  break-glass is off or has no public key. Decrypts already answer 410; rows stay
+  in `edek_records` until escrow works. Fix `BREAK_GLASS_*` and let the next run
+  retire them.
+- A KMS error unwrapping during escrow: the same as any unwrap failure (RUNBOOK
+  "KEK expired, expiring or disabled"). The row is untouched and is retried.
+- `reactivated EDEK … has no history row`: someone inserted a reactivated row by
+  hand. The sweep refuses to delete the only copy; investigate before clearing
+  `reactivated_until`.
+- `dek_retirement_skipped reason=already_running`: a KEK rotate/rekey or another
+  pod holds the KEK-wrap lock. Nothing to do; the next run picks up.
+- Five failures in a row abort the run (`aborted`); fix the cause, then wait for the
+  next run.
+
 ## `TODO`: fill in before this is a real on-call doc
 
 - [ ] Escalation path / on-call rotation for each failure mode above

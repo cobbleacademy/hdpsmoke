@@ -310,3 +310,96 @@ works while soft delete retains it, which is why purge protection matters.
 - [ ] `KEK_ROTATION_CRON` daily or weekly
 - [ ] Splunk alerts on `kek_expiry_check` / `kek_rotation_target_unusable`
 - [ ] Old versions disabled only after the SQL in 4.3 shows zero rows
+
+## 8. DEK rotation policy and retirement
+
+Everything above is about KEKs. This section is about the **named DEKs** under them
+(`edek_records` rows with a `dek_name`). From V16 each registered `dek_name` (a
+tier-1 `kek_registry` row: app + name, no classification) can say how its DEK
+rotates and what happens to old DEKs. A name with no policy behaves exactly as
+before: rotated by age, old DEKs kept forever.
+
+### 8.1 Rotation policy
+
+| `rotation_policy` | What rotates the DEK | Typical use |
+|---|---|---|
+| `age` (default) | the named-DEK job, once current longer than `NAMED_DEK_ROTATION_MAX_AGE_HOURS` | ordinary data at rest |
+| `none` | nothing | a stable token key (deid `tokenize`/`fpe`/`siv` that must not change) |
+| `calendar` | the window ends: `rotation_period` `P1M`, `P3M`, `P6M` or `P1Y`, UTC, aligned to 1 January | "tokens valid for this quarter only" |
+
+- `calendar` stamps each DEK with `valid_from` / `valid_until` (its window). With
+  `strict: true` the first encrypt or `/dek/issue` after `valid_until` rotates the
+  DEK on the spot (`named_dek_rotated_strict_window`); without it, the next run of
+  the named-DEK job does.
+- A run that started on a DEK finishes on it: rotation never changes a DEK under a
+  caller mid-request.
+- Changes apply to future windows only; existing DEKs are never shortened.
+- `/dek/issue` reports `rotation_policy` and `valid_until` per named item, but only
+  when asked (`X-Response-Detail: full`), so clients built before V16 see the same
+  response as before.
+
+### 8.2 Expiry: what happens to rotated DEKs
+
+`expiry_mode` (none by default) applies to DEKs **rotated away** from current:
+
+| `expiry_mode` | After `grace_days` (default 30) past the DEK's life end | Decrypt then |
+|---|---|---|
+| none | nothing; old DEKs stay in `edek_records` | works |
+| `shred` | moved to `edek_records_history` with no key material | `410 {"error":"key_destroyed","recoverable":false}` |
+| `escrow` | moved to `edek_records_history`, the DEK wrapped only under the break-glass KEK's **public** key (RSA-OAEP-256) | `410 {"error":"key_retired","recoverable":true}` |
+
+- Life end is `valid_until` for a calendar DEK, else `rotated_at`.
+- Decrypt answers 410 as soon as grace has ended, on every request, whether or not
+  the sweep has moved the row yet.
+- Expiry applies only to DEKs created after it was set (`expiry_effective_at`).
+- `escrow` needs break-glass enabled (`BREAK_GLASS_ENABLED`, the public key PEM).
+  Escrow copies are destroyed after `escrow_retention_days` (default
+  `ESCROW_RETENTION_DAYS` = 2555, about 7 years).
+- A policy can't be loosened in a way that shortens anything already promised:
+  grace can't shrink, escrow can't become shred, escrow retention can't shrink.
+- `legal_hold: true` (`POST /admin/kek-registry/legal-hold`, scope
+  `manage_legal_hold`) stops retirement and escrow destruction for the name, and
+  decrypts keep working, until it is cleared.
+- Only named DEKs are covered. Unnamed (per-record) DEKs never retire.
+
+### 8.3 The retirement sweep
+
+`DekRetirementService`, on `DEK_RETIREMENT_CRON` (default `30 3 * * *`) when
+`DEK_RETIREMENT_ENABLED` (Helm default off). One run:
+
+1. ends break-glass reactivations whose time is up (deletes the hot copy; the
+   history row stays);
+2. retires rotated DEKs past grace (shred or escrow), one transaction per row under a
+   row lock, then evicts the DEK from the cache;
+3. destroys escrow copies past retention, unless the name is under legal hold.
+
+It runs under the KEK-wrap job lock (the cross-pod Postgres advisory lock that KEK
+rotate and rekey use), so one pod sweeps at a time and never during a rekey. The
+history primary key makes a re-run harmless. It stops after 5 consecutive row
+failures. Audit events: `dek_retired`, `dek_destroyed`,
+`break_glass_reactivation_ended`, `dek_retirement_completed`, `dek_retirement_skipped`.
+
+### 8.4 Break-glass
+
+Bringing back an escrowed DEK is out of band: the service can wrap to the escrow key
+but never unwrap from it. An operator, activated in Azure PIM for the escrow vault
+(approver group `TODO-breakglass-approvers`), runs
+`hsm-edek-migrate break-glass reactivate` (RUNBOOK.md "Break-glass: reactivating a
+retired DEK"). The DEK comes back as a rotated row with `reactivated_until` (at most
+24 hours). Decrypt works until then, and the next sweep removes it. Every
+reactivation is a `break_glass_events` row and a `break_glass_audit` log line.
+
+### 8.5 Registering a policy
+
+```bash
+curl -X POST "$BASE/admin/kek-registry" -H "Authorization: Bearer $ADMIN" -H "X-App-ID: ops-admin" \
+  -H "Content-Type: application/json" -d '{
+    "app_id": "giftcard-svc", "dek_name": "deid-giftcard-lumen-tok", "kek_name": "kek-giftcard",
+    "rotation_policy": "calendar", "rotation_period": "P3M", "strict": true,
+    "expiry_mode": "escrow", "grace_days": 30, "escrow_retention_days": 2555 }'
+```
+
+Fields left out keep their current value. Invalid or shortening changes answer 422
+with the reason. `GET /admin/kek-registry` shows every policy field plus
+`legal_hold` and `expiry_effective_at`; `GET /admin/edek/{id}` shows a DEK's window
+and, for a retired one, `retirement_status`, `retired_at` and `escrow_until`.

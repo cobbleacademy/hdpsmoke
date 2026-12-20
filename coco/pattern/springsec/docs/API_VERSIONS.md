@@ -63,15 +63,18 @@ default.
 | hsm-bulk-client | `SVC_API_VERSION=V2` (`client.svc.api-version`), `SVC_API_V2_PREFIX` |
 | hsm-file-service → core (outbound) | `HSM_CORE_API_VERSION=V2` (`hsm.file-service.core.api-version`), `HSM_CORE_API_V2_PREFIX` |
 | Spark adapter | `spark.hsm.apiVersion V2`, `spark.hsm.apiV2Prefix` |
-| hsm-databricks-udf | `HSM_API_VERSION=V2`, **and** `HSM_SERVICE_BASE_URL` ending in the v2 prefix |
+| hsm-databricks-udf | Fields in `credentials_json` (the `named_struct` blocks in `sql/create_functions.sql`, not a cluster environment variable): `HSM_API_VERSION` = `V2`, **and** `HSM_SERVICE_BASE_URL` ending in the v2 prefix. A mismatch is refused with a `ConfigError` |
 | Python examples (`hsm_core_batch_file.py`, `hsm_bulk_file_reader.py`) | `HSM_CORE_API_VERSION=V2`, `HSM_CORE_API_V2_PREFIX` |
 | `run_bulk_file_job.py` | `SVC_API_VERSION=V2`, `SVC_API_V2_PREFIX` |
 | .NET example | `HSM_CORE_API_VERSION=V2`, `HSM_CORE_API_V2_PREFIX` (`HsmCoreClient(..., apiVersion: "V2")`) |
 | Your own caller | Call the v2 prefix with the camelCase field names from the v2 spec |
 
 Each client builds its requests the same way for both versions and renames fields only
-on the wire. A client and server that disagree on the version fail loudly with a 400
-naming the field. They never silently drop data.
+on the wire. Sending v1 field names to v2 fails with a 400 naming the field. The reverse is not
+always loud: v1 ignores unknown fields, so v2 field names sent to a v1 URL can succeed
+with an optional field (such as `dataClassification`) lost. The bundled clients avoid
+this. Most choose the prefix from the version, and hsm-databricks-udf, where the two
+are set separately, refuses a mismatch. Check for it if you write your own caller.
 
 Verified against a real hsm-core-service:
 
@@ -136,6 +139,15 @@ proxied to that route.
 
 The bulk-client Job chart (`hsm-bulk-client-job`) has no core-API settings of its own.
 A job's config file sets `client.svc.api-version` (or the env `SVC_API_VERSION`).
+
+## V16 additions (both versions)
+
+Same in v1 and v2, names cased per version: `POST /admin/kek-registry/legal-hold`;
+policy fields on `/admin/kek-registry` (`rotation_policy` / `rotationPolicy`, …);
+DEK window and retirement fields on `GET /admin/edek/{edekId}`; `410` with
+`KeyGoneResponse` on `/decrypt`; `rotation_policy` and `valid_until` on `/dek/issue`
+items, only with `X-Response-Detail: full`. All additive: a v1 or v2 client that
+doesn't use them sees no change. Design: KEK_LIFECYCLE.md section 8.
 
 ## Not done yet
 

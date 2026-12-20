@@ -118,7 +118,11 @@ size + TTL, swept every 60 s, zeroed on eviction and `close()`). Library
 default 1000 entries / 30 min. `hsm-file-service` runs 200 / **15 min**, and
 that TTL is its revocation lag: after a grant is removed or a key is
 shredded, an already-cached key keeps serving for up to TTL + 60 s (restart
-the Deployment for immediate effect). It deliberately uses no Redis: a shared
+the Deployment for immediate effect). The same lag applies to a DEK retired by its
+name's expiry policy (KEK_LIFECYCLE.md section 8): the retirement sweep evicts it
+from the server-side Redis cache, but a client that already unwrapped it keeps
+decrypting until its own TTL passes; only requests that reach hsm-core get the
+`410`. It deliberately uses no Redis: a shared
 cache would put key material in another component in the consumer's
 namespace, plus a CEK to distribute and rotate there, for little hit-rate
 gain. See `FILE_SERVICE.md` "Key cache".
