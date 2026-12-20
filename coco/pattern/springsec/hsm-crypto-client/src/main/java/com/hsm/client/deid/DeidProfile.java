@@ -29,6 +29,7 @@ public record DeidProfile(
         HipaaBasis basis,
         String expertReport,
         UUID tokenKeyEdekId,
+        String tokenKeyDekName,
         String tokenDomain,
         int tokenEpoch,
         String surrogateScope,
@@ -71,13 +72,28 @@ public record DeidProfile(
     }
 
     private static final Set<String> TOP_LEVEL_KEYS = Set.of(
-            "id", "version", "vendor", "hipaa-basis", "expert-report", "token-key-edek-id", "token-domain",
+            "id", "version", "vendor", "hipaa-basis", "expert-report", "token-key-edek-id", "token-key-dek-name",
+            "token-domain",
             "token-epoch", "surrogate-scope", "forbidden-fields", "fields", "output");
     private static final Set<String> FIELD_KEYS = Set.of("name", "phi", "method", "decrypt", "domain");
     private static final Set<String> OUTPUT_KEYS = Set.of("file", "rename", "delimiter", "line-ending", "formula-guard");
 
     public DeidProfile {
         fields = List.copyOf(fields);
+    }
+
+    /** Whether any field uses the token key (tokenize, fpe or siv). */
+    public boolean usesTokenKey() {
+        return fields.stream().anyMatch(f -> f.method().usesTokenKey());
+    }
+
+    /**
+     * This profile with {@code token-key-dek-name} resolved to the edek_id the run uses
+     * (hsm-core's current DEK for that name; for a calendar name, the current window's).
+     */
+    public DeidProfile withTokenKeyEdekId(UUID edekId) {
+        return new DeidProfile(id, version, vendor, basis, expertReport, edekId, tokenKeyDekName, tokenDomain,
+                tokenEpoch, surrogateScope, forbiddenFields, fields, output);
     }
 
     /**
@@ -119,6 +135,10 @@ public record DeidProfile(
                 problems.add("token-key-edek-id must be a UUID (an edek_id from --deid.init-key)");
             }
         }
+        String tokenKeyDekName = optionalString(doc.get("token-key-dek-name"));
+        if (tokenKey != null && tokenKeyDekName != null) {
+            problems.add("set token-key-edek-id or token-key-dek-name, not both");
+        }
         int tokenEpoch = doc.get("token-epoch") == null ? 1 : integer(doc.get("token-epoch"), "token-epoch", problems);
 
         Pattern forbidden = null;
@@ -136,7 +156,7 @@ public record DeidProfile(
             throw new DeidValidationException(problems);
         }
         return new DeidProfile(id, version, vendor, basis, optionalString(doc.get("expert-report")), tokenKey,
-                optionalString(doc.get("token-domain")), tokenEpoch, optionalString(doc.get("surrogate-scope")),
+                tokenKeyDekName, optionalString(doc.get("token-domain")), tokenEpoch, optionalString(doc.get("surrogate-scope")),
                 forbidden, fields, output);
     }
 

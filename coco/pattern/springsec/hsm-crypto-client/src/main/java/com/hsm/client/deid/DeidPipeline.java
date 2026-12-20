@@ -69,10 +69,10 @@ public final class DeidPipeline {
         }
     }
 
-    /** Does this profile call hsm-core for keys ({@code tokenize}, {@code surrogate}, {@code decrypt: true})? */
+    /** Does this profile call hsm-core for keys ({@code tokenize}, {@code fpe}, {@code siv}, {@code surrogate}, {@code decrypt: true})? */
     public static boolean needsHsm(DeidProfile profile) {
         return profile.fields().stream().anyMatch(f -> f.method() != Method.DROP
-                && (f.decrypt() || f.method() == Method.TOKENIZE || f.method() == Method.SURROGATE));
+                && (f.decrypt() || f.method().usesTokenKey() || f.method() == Method.SURROGATE));
     }
 
     /** Does this profile use the surrogate table? */

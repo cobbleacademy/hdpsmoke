@@ -34,6 +34,12 @@ public final class TokenKeyProvider implements AutoCloseable {
     public static final String SURROGATE_LOOKUP_LABEL = "hsm-deid-surrogate-lookup-v1";
     /** HKDF label of the key that encrypts surrogate-table values. */
     public static final String SURROGATE_ENC_LABEL = "hsm-deid-surrogate-enc-v1";
+    /** HKDF label of the {@code fpe} key (AES-256 for FF1, 32 bytes). */
+    public static final String FPE_LABEL = "hsm-deid-fpe-ff1-v1";
+    /** HKDF label of the {@code siv} key (AES-256-SIV, 64 bytes). */
+    public static final String SIV_LABEL = "hsm-deid-siv-v1";
+    /** Length of the {@code siv} key: two AES-256 keys. */
+    public static final int SIV_KEY_LENGTH = 64;
 
     private static final int KEY_LENGTH = 32;
     private static final int HASH_LENGTH = 32;
@@ -63,6 +69,28 @@ public final class TokenKeyProvider implements AutoCloseable {
     /** The purpose key for {@code label} under DEK {@code edekId}. */
     public byte[] key(UUID edekId, String label) {
         return keys(edekId, label)[0];
+    }
+
+    /** A purpose key of {@code length} bytes (the {@code siv} key is 64). */
+    public synchronized byte[] key(UUID edekId, String label, int length) {
+        if (length == KEY_LENGTH) {
+            return key(edekId, label);
+        }
+        if (closed) {
+            throw new IllegalStateException("TokenKeyProvider is closed");
+        }
+        String cacheKey = edekId + "/" + label + "/" + length;
+        byte[] cached = derived.get(cacheKey);
+        if (cached == null) {
+            byte[] dek = unwrap(edekId);
+            try {
+                cached = hkdfSha256(dek, null, label.getBytes(StandardCharsets.UTF_8), length);
+            } finally {
+                DekManager.zeroDek(dek);
+            }
+            derived.put(cacheKey, cached);
+        }
+        return cached;
     }
 
     /**

@@ -71,8 +71,8 @@ public final class ProfileValidator {
                 problems.add(where + ": decrypt: true with drop has nothing to decrypt for; remove decrypt");
             }
 
-            if (f.method() == Method.TOKENIZE && profile.tokenKeyEdekId() == null) {
-                problems.add(where + ": tokenize needs token-key-edek-id in the profile");
+            if (f.method().usesTokenKey() && profile.tokenKeyEdekId() == null && profile.tokenKeyDekName() == null) {
+                problems.add(where + ": " + f.method().label() + " needs token-key-edek-id or token-key-dek-name in the profile");
             }
             if (f.method() == Method.SURROGATE && profile.surrogateScope() == null) {
                 problems.add(where + ": surrogate needs surrogate-scope in the profile");
@@ -125,7 +125,7 @@ public final class ProfileValidator {
             case UNIQUE_ID -> {
                 if (f.method() != Method.SURROGATE) {
                     problems.add(where + " (" + category + "): safe-harbor allows only drop or surrogate"
-                            + (f.method() == Method.TOKENIZE
+                            + (f.method().usesTokenKey()
                             ? " (a token is derived from the value, which §164.514(c) forbids)" : ""));
                 }
             }

@@ -18,7 +18,11 @@ public interface ColumnTransform {
 
     /** The methods a profile can name (DEIDENTIFICATION.md section 4). */
     enum Method {
-        DROP, MASK, GENERALIZE, TOKENIZE, SURROGATE, PASSTHROUGH;
+        DROP, MASK, GENERALIZE, TOKENIZE, SURROGATE, PASSTHROUGH,
+        /** FF1 format-preserving encryption: same length and character classes, reversible with the key. */
+        FPE,
+        /** AES-SIV deterministic encryption: a joinable, reversible token. */
+        SIV;
 
         public String label() {
             return name().toLowerCase(Locale.ROOT);
@@ -32,12 +36,17 @@ public interface ColumnTransform {
             return label() + "@v1";
         }
 
+        /** Methods whose output is computed from the value with the profile's token key. */
+        public boolean usesTokenKey() {
+            return this == TOKENIZE || this == FPE || this == SIV;
+        }
+
         public static Method fromLabel(String label) {
             return Arrays.stream(values())
                     .filter(m -> m.label().equals(label))
                     .findFirst()
                     .orElseThrow(() -> new IllegalArgumentException("unknown method '" + label
-                            + "' (expected drop, mask, generalize, tokenize, surrogate or passthrough)"));
+                            + "' (expected drop, mask, generalize, tokenize, surrogate, passthrough, fpe or siv)"));
         }
     }
 

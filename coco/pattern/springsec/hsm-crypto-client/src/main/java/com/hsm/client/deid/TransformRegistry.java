@@ -1,9 +1,11 @@
 package com.hsm.client.deid;
 
 import com.hsm.client.deid.transform.DropTransform;
+import com.hsm.client.deid.transform.FpeTransform;
 import com.hsm.client.deid.transform.GeneralizeTransform;
 import com.hsm.client.deid.transform.MaskTransform;
 import com.hsm.client.deid.transform.PassthroughTransform;
+import com.hsm.client.deid.transform.SivTransform;
 import com.hsm.client.deid.transform.SurrogateTransform;
 import com.hsm.client.deid.transform.TokenizeTransform;
 
@@ -38,6 +40,8 @@ public final class TransformRegistry {
             case MASK -> MaskTransform.create(o);
             case GENERALIZE -> GeneralizeTransform.create(o, Clock.systemUTC(), Set.of());
             case TOKENIZE -> TokenizeTransform.create(o, new byte[32], tokenDomain(profile, field));
+            case FPE -> FpeTransform.create(o, new byte[32], tokenDomain(profile, field));
+            case SIV -> SivTransform.create(o, new byte[TokenKeyProvider.SIV_KEY_LENGTH], tokenDomain(profile, field));
             case SURROGATE -> SurrogateTransform.create(o, field.domain(), "check",
                     new byte[][]{new byte[32], new byte[32]}, java.util.UUID.randomUUID(), null, null);
         }
@@ -54,7 +58,8 @@ public final class TransformRegistry {
     static String tokenDomain(DeidProfile profile, DeidProfile.Field field) {
         String domain = field.domain() != null ? field.domain() : profile.tokenDomain();
         if (domain == null || domain.isBlank()) {
-            throw new IllegalArgumentException("tokenize needs a domain (field domain or profile token-domain)");
+            throw new IllegalArgumentException(field.method().label()
+                    + " needs a domain (field domain or profile token-domain)");
         }
         return domain;
     }
@@ -78,13 +83,12 @@ public final class TransformRegistry {
             }
             case MASK -> MaskTransform.create(o);
             case GENERALIZE -> GeneralizeTransform.create(o, context.clock(), context.restrictedZip3());
-            case TOKENIZE -> {
-                if (profile.tokenKeyEdekId() == null) {
-                    throw new IllegalStateException("tokenize needs token-key-edek-id in the profile");
-                }
-                byte[] key = keys().key(profile.tokenKeyEdekId(), TokenKeyProvider.TOKENIZE_LABEL);
-                yield TokenizeTransform.create(o, key, tokenDomain(profile, field));
-            }
+            case TOKENIZE -> TokenizeTransform.create(o,
+                    keys().key(tokenKey(field), TokenKeyProvider.TOKENIZE_LABEL), tokenDomain(profile, field));
+            case FPE -> FpeTransform.create(o,
+                    keys().key(tokenKey(field), TokenKeyProvider.FPE_LABEL), tokenDomain(profile, field));
+            case SIV -> SivTransform.create(o, keys().key(tokenKey(field), TokenKeyProvider.SIV_LABEL,
+                    TokenKeyProvider.SIV_KEY_LENGTH), tokenDomain(profile, field));
             case SURROGATE -> {
                 if (context.surrogateKeyEdekId() == null) {
                     throw new IllegalStateException("surrogate needs the surrogate-table key (client.deid.surrogate.key-edek-id)");
@@ -100,6 +104,16 @@ public final class TransformRegistry {
                         context.surrogateKeyEdekId(), context.surrogateStore(), context.runId());
             }
         };
+    }
+
+    /** The token key's edek_id; a token-key-dek-name must be resolved by the job first. */
+    private java.util.UUID tokenKey(DeidProfile.Field field) {
+        if (profile.tokenKeyEdekId() == null) {
+            throw new IllegalStateException(field.method().label() + (profile.tokenKeyDekName() == null
+                    ? " needs token-key-edek-id or token-key-dek-name in the profile"
+                    : " needs token-key-dek-name resolved to an edek_id before the run (DeidProfile.withTokenKeyEdekId)"));
+        }
+        return profile.tokenKeyEdekId();
     }
 
     private TokenKeyProvider keys() {
