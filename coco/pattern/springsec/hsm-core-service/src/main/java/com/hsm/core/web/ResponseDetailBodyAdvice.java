@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonView;
 import com.hsm.core.dto.BatchDecryptResponse;
 import com.hsm.core.dto.BatchEncryptResponse;
 import com.hsm.core.dto.DecryptResponse;
+import com.hsm.core.dto.DekIssueResponse;
 import com.hsm.core.dto.EncryptResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.core.MethodParameter;
@@ -65,7 +66,8 @@ import java.util.Set;
 public class ResponseDetailBodyAdvice implements ResponseBodyAdvice<Object> {
 
     private static final Set<Class<?>> VIEWED_TYPES =
-            Set.of(EncryptResponse.class, DecryptResponse.class, BatchEncryptResponse.class, BatchDecryptResponse.class);
+            Set.of(EncryptResponse.class, DecryptResponse.class, BatchEncryptResponse.class, BatchDecryptResponse.class,
+                    DekIssueResponse.class);
 
     @Override
     public boolean supports(MethodParameter returnType, Class<? extends HttpMessageConverter<?>> converterType) {

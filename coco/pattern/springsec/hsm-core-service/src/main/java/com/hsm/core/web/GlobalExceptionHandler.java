@@ -21,6 +21,13 @@ public class GlobalExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
+    /** 410 for a retired or destroyed DEK (V16): the plain ApiException body plus error and recoverable. */
+    @ExceptionHandler(KeyGoneException.class)
+    public ResponseEntity<Map<String, Object>> handleKeyGone(KeyGoneException e) {
+        return ResponseEntity.status(e.getStatus()).body(Map.of(
+                "detail", e.getMessage(), "error", e.getError(), "recoverable", e.isRecoverable()));
+    }
+
     @ExceptionHandler(ApiException.class)
     public ResponseEntity<Map<String, String>> handleApiException(ApiException e) {
         return ResponseEntity.status(e.getStatus()).body(Map.of("detail", e.getMessage()));

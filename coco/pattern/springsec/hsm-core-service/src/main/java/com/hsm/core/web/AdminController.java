@@ -26,6 +26,7 @@ import com.hsm.core.dto.HealthStatus;
 import com.hsm.core.dto.KekRegistryEntryListResponse;
 import com.hsm.core.dto.KekRegistryEntryRequest;
 import com.hsm.core.dto.KekRegistryEntryResponse;
+import com.hsm.core.dto.LegalHoldRequest;
 import com.hsm.core.dto.MtlsCertRequest;
 import com.hsm.core.dto.MtlsCertResponse;
 import com.hsm.core.dto.RekeyRequest;
@@ -38,6 +39,8 @@ import com.hsm.core.model.AppGrant;
 import com.hsm.core.model.AppRegistration;
 import com.hsm.core.model.EdekRecord;
 import com.hsm.core.model.KekRegistryEntry;
+import com.hsm.core.model.EdekHistoryRecord;
+import com.hsm.core.repository.EdekHistoryRepository;
 import com.hsm.core.repository.EdekRecordRepository;
 import com.hsm.core.service.ClassificationGovernanceService;
 import com.hsm.core.service.KekExpiryMonitor;
@@ -91,6 +94,7 @@ public class AdminController {
     private final AuditLogger auditLogger;
     private final JdbcTemplate jdbcTemplate;
     private final EdekRecordRepository edekRecordRepository;
+    private final EdekHistoryRepository edekHistoryRepository;
     private final ClassificationGovernanceService classificationGovernance;
     private final KekRegistryService kekRegistryService;
     private final String healthCheckKekName;
@@ -99,8 +103,10 @@ public class AdminController {
     public AdminController(AppRegistryService appRegistry, KekClient kekClient, RotationService rotationService,
                             AuditLogger auditLogger, JdbcTemplate jdbcTemplate, EdekRecordRepository edekRecordRepository,
                             ClassificationGovernanceService classificationGovernance, KekRegistryService kekRegistryService,
-                            HsmProperties hsmProperties, KekExpiryMonitor kekExpiryMonitor) {
+                            HsmProperties hsmProperties, KekExpiryMonitor kekExpiryMonitor,
+                            EdekHistoryRepository edekHistoryRepository) {
         this.kekExpiryMonitor = kekExpiryMonitor;
+        this.edekHistoryRepository = edekHistoryRepository;
         this.appRegistry = appRegistry;
         this.kekClient = kekClient;
         this.rotationService = rotationService;
@@ -334,13 +340,31 @@ public class AdminController {
     @PostMapping({"${hsm.service.api-v1-prefix}/admin/kek-registry", "${hsm.service.api-v2-prefix}/admin/kek-registry"})
     public ResponseEntity<KekRegistryEntryResponse> addKekRegistryEntry(
             @Valid @RequestBody KekRegistryEntryRequest body, @AuthenticationPrincipal AuthenticatedCaller caller) {
-        KekRegistryEntry entry = kekRegistryService.addOrUpdateEntry(body.appId(), body.dekName(), body.dataClassification(), body.kekName());
+        KekRegistryEntry entry = kekRegistryService.addOrUpdateEntry(body.appId(), body.dekName(), body.dataClassification(), body.kekName(),
+                new KekRegistryService.DekPolicyInput(body.rotationPolicy(), body.rotationPeriod(), body.strict(),
+                        body.graceDays(), body.expiryMode(), body.escrowRetentionDays()));
         auditLogger.log("kek_registry_entry_added", "app_id", caller.appId(), "sub", caller.sub(),
                 "target_app_id", body.appId(), "dek_name", entry.getDekName(), "data_classification", entry.getDataClassification(),
-                "kek_name", entry.getKekName(), "status", "success");
-        return ResponseEntity.status(HttpStatus.CREATED).body(new KekRegistryEntryResponse(
-                entry.getAppId(), entry.getDekName(), entry.getDataClassification(), entry.getKekName(),
-                entry.getCreatedAt(), entry.getUpdatedAt()));
+                "kek_name", entry.getKekName(), "rotation_policy", entry.getRotationPolicy(),
+                "rotation_period", entry.getRotationPeriod(), "strict", entry.isStrictWindow(),
+                "grace_days", entry.getGraceDays(), "expiry_mode", entry.getExpiryMode(),
+                "escrow_retention_days", entry.getEscrowRetentionDays(), "status", "success");
+        return ResponseEntity.status(HttpStatus.CREATED).body(KekRegistryEntryResponse.from(entry));
+    }
+
+    /**
+     * Sets or clears a dek_name's legal hold (V16). While held, none of the name's
+     * DEKs is retired, and no escrow copy of it is destroyed. Own scope
+     * (manage_legal_hold): a hold is a compliance decision, not a key-registration one.
+     */
+    @ApiResponse(responseCode = "200", description = "Hold set or cleared")
+    @PostMapping({"${hsm.service.api-v1-prefix}/admin/kek-registry/legal-hold", "${hsm.service.api-v2-prefix}/admin/kek-registry/legal-hold"})
+    public KekRegistryEntryResponse setLegalHold(@Valid @RequestBody LegalHoldRequest body,
+                                                 @AuthenticationPrincipal AuthenticatedCaller caller) {
+        KekRegistryEntry entry = kekRegistryService.setLegalHold(body.appId(), body.dekName(), body.legalHold());
+        auditLogger.log("legal_hold_changed", "app_id", caller.appId(), "sub", caller.sub(),
+                "target_app_id", body.appId(), "dek_name", body.dekName(), "legal_hold", body.legalHold(), "status", "success");
+        return KekRegistryEntryResponse.from(entry);
     }
 
     @DeleteMapping({"${hsm.service.api-v1-prefix}/admin/kek-registry", "${hsm.service.api-v2-prefix}/admin/kek-registry"})
@@ -355,7 +379,7 @@ public class AdminController {
     @GetMapping({"${hsm.service.api-v1-prefix}/admin/kek-registry", "${hsm.service.api-v2-prefix}/admin/kek-registry"})
     public KekRegistryEntryListResponse listKekRegistryEntries(@AuthenticationPrincipal AuthenticatedCaller caller) {
         List<KekRegistryEntryResponse> entries = kekRegistryService.listEntries().stream()
-                .map(e -> new KekRegistryEntryResponse(e.getAppId(), e.getDekName(), e.getDataClassification(), e.getKekName(), e.getCreatedAt(), e.getUpdatedAt()))
+                .map(KekRegistryEntryResponse::from)
                 .toList();
         return new KekRegistryEntryListResponse(entries);
     }
@@ -372,8 +396,18 @@ public class AdminController {
      */
     @GetMapping({"${hsm.service.api-v1-prefix}/admin/edek/{edekId}", "${hsm.service.api-v2-prefix}/admin/edek/{edekId}"})
     public EdekMetadataResponse getEdekMetadata(@PathVariable UUID edekId, @AuthenticationPrincipal AuthenticatedCaller caller) {
-        EdekRecord record = edekRecordRepository.findById(edekId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "EDEK not found"));
+        EdekRecord record = edekRecordRepository.findById(edekId).orElse(null);
+        if (record == null) {
+            // Retired (V16): answer from history, without any key material.
+            EdekHistoryRecord h = edekHistoryRepository.findById(edekId)
+                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "EDEK not found"));
+            auditLogger.log("edek_metadata_viewed", "app_id", caller.appId(), "sub", caller.sub(),
+                    "edek_id", edekId.toString(), "owner_app_id", h.getAppId(), "retirement_status", h.getStatus(), "status", "success");
+            return new EdekMetadataResponse(h.getEdekId(), h.getAppId(), h.getDataClassification(), null, null,
+                    h.getKekName(), null, com.hsm.core.model.RotationStatus.ROTATED, h.getDekName(), null,
+                    h.getCreatedAt(), h.getRotatedAt(), h.getValidFrom(), h.getValidUntil(), null,
+                    h.getStatus(), h.getRetiredAt(), h.getEscrowUntil());
+        }
 
         auditLogger.log("edek_metadata_viewed", "app_id", caller.appId(), "sub", caller.sub(),
                 "edek_id", edekId.toString(), "owner_app_id", record.getAppId(), "status", "success");
@@ -382,7 +416,8 @@ public class AdminController {
                 record.getEdekId(), record.getAppId(), record.getDataClassification(),
                 record.getAlgorithm(), record.getEncoding(), record.getKekName(), record.getKekVersion(),
                 record.getRotationStatus(), record.getDekName(), record.getCurrentDekName(),
-                record.getCreatedAt(), record.getRotatedAt());
+                record.getCreatedAt(), record.getRotatedAt(), record.getValidFrom(), record.getValidUntil(),
+                record.getReactivatedUntil(), null, null, null);
     }
 
     /**
