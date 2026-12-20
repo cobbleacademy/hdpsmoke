@@ -41,6 +41,9 @@ public final class EdekMigrate {
     }
 
     static int run(String[] args, Map<String, String> env, PrintStream out, PrintStream err) {
+        if (args.length >= 1 && args[0].equals("break-glass")) {
+            return BreakGlass.run(java.util.Arrays.copyOfRange(args, 1, args.length), env, out, err);
+        }
         if (args.length == 1 && args[0].equals("template")) {
             return template(out, err);
         }
@@ -144,6 +147,7 @@ public final class EdekMigrate {
         return "usage: hsm-edek-migrate <analyze|stage|wrap|verify|report|promote|reset> --config <file> "
                 + "[--kek <source KEK>[,...]] [--app <app_id>[,...]] [--ids <file>] [--yes] [--no-probe]\n"
                 + "       hsm-edek-migrate template > migrate.properties   (every setting, commented)\n"
+                + "       hsm-edek-migrate break-glass <reactivate|end|status> ...   (see break-glass section)\n"
                 + "       hsm-edek-migrate help";
     }
 
@@ -167,6 +171,14 @@ public final class EdekMigrate {
               --ids <file>              these edek_ids, one per line (# comments allowed), for a
                                         trial promote of a sample. B can decrypt only promoted
                                         rows, so promote the rest before B takes traffic
+
+            break-glass (a separate settings file; see BreakGlassConfig and RUNBOOK.md):
+              break-glass reactivate --edek-id ID --hours N --operator WHO --reason WHY --ticket T
+                                    brings a retired, escrowed DEK back for at most 24 hours
+              break-glass end --edek-id ID --operator WHO --reason WHY
+                                    ends a reactivation now
+              break-glass status --edek-id ID
+                                    shows the history row, any reactivation and every event
 
             exit: 0 done, 1 stopped (rerun continues), 2 usage or settings error,
                   3 finished with failed rows, problems found, or a refused promote

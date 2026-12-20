@@ -132,6 +132,7 @@ public final class Commands {
 
         long idClashes = 0;
         long nameClashes = 0;
+        long reactivated = 0;
         UUID after = null;
         while (true) {
             at("source", "reading " + sourceTable);
@@ -142,6 +143,7 @@ public final class Commands {
             at("target", "checking edek_id and current_dek_name clashes in " + targetTable);
             idClashes += staging.idClashes(page).size();
             nameClashes += staging.currentNameClashes(page).size();
+            reactivated += page.stream().filter(EdekRow::reactivated).count();
             after = page.get(page.size() - 1).edekId();
         }
         targetDb.rollback();
@@ -151,6 +153,12 @@ public final class Commands {
         }
         if (nameClashes > 0) {
             problems.add(nameClashes + " current_dek_name(s) already held by another row in the target");
+        }
+        if (reactivated > 0) {
+            // The target's retirement sweep only removes a reactivated row whose history row
+            // it has; end break-glass (or let it run out and be swept) before moving.
+            problems.add(reactivated + " row(s) reactivated by break-glass; run 'break-glass end' and let the "
+                    + "source's retirement sweep remove them first");
         }
 
         if (probe) {

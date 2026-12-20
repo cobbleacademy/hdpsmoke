@@ -125,7 +125,7 @@ public record MigrateConfig(
         return new Side(name, url, user, password, crypto, vault, credential);
     }
 
-    private static CredentialConfig credential(String side, Properties p, Map<String, String> env, List<String> problems) {
+    static CredentialConfig credential(String side, Properties p, Map<String, String> env, List<String> problems) {
         String mode = value(p, side + ".credential");
         if (mode == null) {
             problems.add(side + ".credential is required (client-secret, client-certificate, workload-identity, "
@@ -169,7 +169,7 @@ public record MigrateConfig(
         }
     }
 
-    private static String value(Properties p, String key) {
+    static String value(Properties p, String key) {
         String v = unquote(p.getProperty(key));
         return v == null || v.isBlank() ? null : v;
     }
@@ -190,7 +190,7 @@ public record MigrateConfig(
         return t;
     }
 
-    private static String required(Properties p, String key, List<String> problems) {
+    static String required(Properties p, String key, List<String> problems) {
         String v = value(p, key);
         if (v == null) {
             problems.add(key + " is required");
@@ -198,7 +198,7 @@ public record MigrateConfig(
         return v;
     }
 
-    private static String fromEnv(Properties p, String key, Map<String, String> env, List<String> problems) {
+    static String fromEnv(Properties p, String key, Map<String, String> env, List<String> problems) {
         String var = required(p, key, problems);
         if (var == null) {
             return null;
@@ -210,7 +210,7 @@ public record MigrateConfig(
         return v;
     }
 
-    private static String identifier(Properties p, String key, String dflt, List<String> problems) {
+    static String identifier(Properties p, String key, String dflt, List<String> problems) {
         String v = value(p, key);
         if (v == null) {
             v = dflt;
@@ -223,7 +223,7 @@ public record MigrateConfig(
         return v;
     }
 
-    private static int positiveInt(Properties p, String key, int dflt, List<String> problems) {
+    static int positiveInt(Properties p, String key, int dflt, List<String> problems) {
         String v = value(p, key);
         if (v == null) {
             return dflt;

@@ -63,6 +63,9 @@ public final class StagingStore {
                     + "fingerprint VARCHAR(16),"
                     + "dek_name VARCHAR(256),"
                     + "current_dek_name VARCHAR(256),"
+                    + "valid_from TIMESTAMP WITH TIME ZONE,"
+                    + "valid_until TIMESTAMP WITH TIME ZONE,"
+                    + "reactivated_until TIMESTAMP WITH TIME ZONE,"
                     + "source_edek_blob TEXT NOT NULL,"
                     + "source_kek_name VARCHAR(127) NOT NULL,"
                     + "source_kek_version VARCHAR(64) NOT NULL,"
@@ -76,6 +79,11 @@ public final class StagingStore {
                     + "wrapped_at TIMESTAMP WITH TIME ZONE,"
                     + "verified_at TIMESTAMP WITH TIME ZONE,"
                     + "promoted_at TIMESTAMP WITH TIME ZONE)");
+            // A staging table made before hsm-core's V16 gets V16's lifecycle columns.
+            for (String column : List.of("valid_from", "valid_until", "reactivated_until")) {
+                st.execute("ALTER TABLE " + staging + " ADD COLUMN IF NOT EXISTS " + column
+                        + " TIMESTAMP WITH TIME ZONE");
+            }
             st.execute("CREATE INDEX IF NOT EXISTS edek_records_migrate_status ON " + staging
                     + " (migrate_status, edek_id)");
         }
@@ -100,12 +108,13 @@ public final class StagingStore {
         try (PreparedStatement insert = db.prepareStatement("INSERT INTO " + staging + " (edek_id, app_id, kek_name, "
                 + "algorithm, encoding, data_classification, rotation_status, created_at, rotated_at, fingerprint, "
                 + "dek_name, current_dek_name, source_edek_blob, source_kek_name, source_kek_version, "
-                + "source_row_hash, migrate_status, batch_id, seen_batch, staged_at) "
-                + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'staged',?,?,now())");
+                + "source_row_hash, valid_from, valid_until, reactivated_until, migrate_status, batch_id, "
+                + "seen_batch, staged_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'staged',?,?,now())");
              PreparedStatement update = db.prepareStatement("UPDATE " + staging + " SET app_id=?, kek_name=?, "
                      + "algorithm=?, encoding=?, data_classification=?, rotation_status=?, created_at=?, rotated_at=?, "
                      + "fingerprint=?, dek_name=?, current_dek_name=?, source_edek_blob=?, source_kek_name=?, "
-                     + "source_kek_version=?, source_row_hash=?, migrate_status='staged', edek_blob=NULL, "
+                     + "source_kek_version=?, source_row_hash=?, valid_from=?, valid_until=?, reactivated_until=?, "
+                     + "migrate_status='staged', edek_blob=NULL, "
                      + "kek_version=NULL, error_type=NULL, wrapped_at=NULL, verified_at=NULL, batch_id=?, "
                      + "seen_batch=?, staged_at=now() WHERE edek_id=?");
              PreparedStatement seen = db.prepareStatement("UPDATE " + staging
@@ -146,7 +155,7 @@ public final class StagingStore {
         return new StageCounts(added, changed, unchanged);
     }
 
-    /** kek_name ... source_row_hash, in the order both stage statements use. */
+    /** kek_name ... source_row_hash, valid_from, valid_until, reactivated_until, in the order both stage statements use. */
     private static int setCommon(PreparedStatement ps, int i, EdekRow r, String targetKek, String sourceKek, String hash)
             throws SQLException {
         ps.setString(i++, targetKek);
@@ -163,6 +172,9 @@ public final class StagingStore {
         ps.setString(i++, sourceKek);
         ps.setString(i++, r.kekVersion());
         ps.setString(i++, hash);
+        ps.setObject(i++, r.validFrom());
+        ps.setObject(i++, r.validUntil());
+        ps.setObject(i++, r.reactivatedUntil());
         return i;
     }
 
@@ -378,7 +390,8 @@ public final class StagingStore {
                 + "previous_kek_version = NULL, previous_edek_blob = NULL, algorithm = s.algorithm, "
                 + "encoding = s.encoding, data_classification = s.data_classification, "
                 + "rotation_status = s.rotation_status, created_at = s.created_at, rotated_at = s.rotated_at, "
-                + "fingerprint = s.fingerprint, dek_name = s.dek_name, current_dek_name = s.current_dek_name"
+                + "fingerprint = s.fingerprint, dek_name = s.dek_name, current_dek_name = s.current_dek_name, "
+                + "valid_from = s.valid_from, valid_until = s.valid_until, reactivated_until = s.reactivated_until"
                 + match + scopeSql, scopeArgs)) {
             updated = ps.executeUpdate();
         }
@@ -386,7 +399,8 @@ public final class StagingStore {
         StringBuilder insert = new StringBuilder("INSERT INTO " + target + " (" + EdekRow.COLUMNS + ") SELECT "
                 + "s.edek_id, s.app_id, s.edek_blob, s.kek_version, s.kek_name, NULL, NULL, NULL, s.algorithm, "
                 + "s.encoding, s.data_classification, s.rotation_status, s.created_at, s.rotated_at, s.fingerprint, "
-                + "s.dek_name, s.current_dek_name FROM " + staging + " s WHERE s.migrate_status = 'verified'"
+                + "s.dek_name, s.current_dek_name, s.valid_from, s.valid_until, s.reactivated_until FROM " + staging
+                + " s WHERE s.migrate_status = 'verified'"
                 + " AND NOT EXISTS (SELECT 1 FROM " + target + " t WHERE t.edek_id = s.edek_id)");
         List<Object> insertArgs = new ArrayList<>();
         appendScope(insert, insertArgs, scope, "s.");
