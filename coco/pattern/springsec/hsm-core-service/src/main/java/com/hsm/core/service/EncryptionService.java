@@ -54,12 +54,15 @@ public class EncryptionService {
     private final AppRegistryService appRegistry;
     private final ClassificationGovernanceService classificationGovernance;
     private final DekNameRegistrationService dekNameRegistration;
+    private final RotationService rotationService;
+    private final DekPolicyService dekPolicyService;
 
     public EncryptionService(KekClient kekClient, KekRegistryService kekRegistryService, EdekRecordRepository edekRecordRepository,
                               DekCache dekCache, PbacClient pbacClient, AuditLogger auditLogger, HsmProperties properties,
                               ExecutorService batchExecutor, AppRegistryService appRegistry,
                               ClassificationGovernanceService classificationGovernance,
-                              DekNameRegistrationService dekNameRegistration) {
+                              DekNameRegistrationService dekNameRegistration,
+                              RotationService rotationService, DekPolicyService dekPolicyService) {
         this.kekClient = kekClient;
         this.kekRegistryService = kekRegistryService;
         this.edekRecordRepository = edekRecordRepository;
@@ -71,6 +74,8 @@ public class EncryptionService {
         this.appRegistry = appRegistry;
         this.classificationGovernance = classificationGovernance;
         this.dekNameRegistration = dekNameRegistration;
+        this.rotationService = rotationService;
+        this.dekPolicyService = dekPolicyService;
     }
 
     /**
@@ -142,6 +147,9 @@ public class EncryptionService {
                     edekId, appId, resolved.edekBlobB64(), resolved.kekVersion(), resolved.kekName(),
                     DekManager.ALGORITHM, request.encoding(), request.dataClassification(), fingerprint, dekName
             );
+            if (named) {
+                dekPolicyService.stampWindow(record, java.time.OffsetDateTime.now());
+            }
             edekRecordRepository.save(record);
         }
 
@@ -207,6 +215,10 @@ public class EncryptionService {
                     record.setDataClassification(dataClassification);
                     edekRecordRepository.save(record);
                 }
+                // Strict calendar window (V16): a row whose window has ended is rotated
+                // here, before its DEK is reused -- after the grant checks above, so an
+                // unauthorized caller can never trigger a rotation.
+                record = rotationService.ensureCurrentWindow(record);
                 // Self-sufficient: reuse reads the KEK this row was ACTUALLY wrapped
                 // under, straight off the record -- never re-resolves via
                 // kekRegistryService. That's what makes a later kek_registry change

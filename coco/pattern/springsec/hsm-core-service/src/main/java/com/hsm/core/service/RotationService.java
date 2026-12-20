@@ -91,19 +91,21 @@ public class RotationService {
     private final AuditLogger auditLogger;
     private final TransactionTemplate transactionTemplate;
     private final JobLock jobLock;
+    private final DekPolicyService dekPolicyService;
     private final String kekWrapLockKey;
     private final String namedDekRotationLockKey;
 
     public RotationService(KekClient kekClient, KekRegistryService kekRegistryService,
                             EdekRecordRepository edekRecordRepository,
                             AuditLogger auditLogger, PlatformTransactionManager transactionManager,
-                            JobLock jobLock, HsmProperties properties) {
+                            JobLock jobLock, HsmProperties properties, DekPolicyService dekPolicyService) {
         this.kekClient = kekClient;
         this.kekRegistryService = kekRegistryService;
         this.edekRecordRepository = edekRecordRepository;
         this.auditLogger = auditLogger;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.jobLock = jobLock;
+        this.dekPolicyService = dekPolicyService;
         String cryptoSchema = properties.database().cryptoSchema();
         this.kekWrapLockKey = lockKey(KEK_WRAP_LOCK, cryptoSchema);
         this.namedDekRotationLockKey = lockKey(NAMED_DEK_ROTATION_LOCK, cryptoSchema);
@@ -443,6 +445,23 @@ public class RotationService {
         int consecutiveFailures = 0;
         int processed = 0;
         boolean aborted = false;
+        // Age applies only to names whose policy is age (the default); none never
+        // rotates, and calendar names rotate at their window end (added below).
+        OffsetDateTime now = OffsetDateTime.now();
+        List<EdekRecord> due = new ArrayList<>();
+        for (EdekRecord c : candidates) {
+            if (dekPolicyService.policyFor(c.getAppId(), c.getDekName()).rotation() == DekPolicy.Rotation.AGE) {
+                due.add(c);
+            }
+        }
+        for (EdekRecord c : edekRecordRepository.findByRotationStatusAndCurrentDekNameIsNotNullAndValidUntilLessThanEqual(
+                RotationStatus.CURRENT, now)) {
+            if (dekPolicyService.policyFor(c.getAppId(), c.getDekName()).rotation() == DekPolicy.Rotation.CALENDAR) {
+                due.add(c);
+            }
+        }
+        candidates = due;
+
         for (EdekRecord candidate : candidates) {
             UUID edekId = candidate.getEdekId();
             processed++;
@@ -495,6 +514,32 @@ public class RotationService {
         return Boolean.TRUE.equals(rotated);
     }
 
+    /**
+     * Strict calendar windows (V16): the DEK an encrypt or /dek/issue is about to
+     * reuse, or a fresh current one when the found row's window has already ended.
+     * Rotates on the spot rather than waiting for the scheduler, so no DEK is ever
+     * used outside its window. Pods racing on the same row are safe: the row lock in
+     * rotateNamedDekIfStillCurrent lets one rotate, and the others then read the row
+     * that one made current. Rows of any other policy are returned unchanged.
+     */
+    public EdekRecord ensureCurrentWindow(EdekRecord current) {
+        DekPolicy policy = dekPolicyService.policyFor(current.getAppId(), current.getDekName());
+        if (policy.rotation() != DekPolicy.Rotation.CALENDAR || !policy.strict()) {
+            return current;
+        }
+        OffsetDateTime now = OffsetDateTime.now();
+        if (current.getValidUntil() != null && now.isBefore(current.getValidUntil())) {
+            return current;
+        }
+        String dekName = current.getCurrentDekName();
+        if (rotateNamedDekIfStillCurrent(current.getEdekId())) {
+            auditLogger.log("named_dek_rotated_strict_window", "app_id", current.getAppId(), "dek_name", dekName,
+                    "old_edek_id", current.getEdekId().toString(), "status", "success");
+        }
+        return edekRecordRepository.findByCurrentDekName(dekName).orElseThrow(() ->
+                new IllegalStateException("no current DEK for '" + dekName + "' after strict-window rotation"));
+    }
+
     private void rotateNamedDek(EdekRecord old) {
         String kekName = old.getKekName() == null ? kekRegistryService.getLegacyDefaultKekName() : old.getKekName();
         byte[] dek = DekManager.generateDek();
@@ -504,6 +549,7 @@ public class RotationService {
                     UUID.randomUUID(), old.getAppId(), Base64.getEncoder().encodeToString(wrapResult.edekBytes()),
                     wrapResult.kekVersion(), kekName,
                     old.getAlgorithm(), old.getEncoding(), old.getDataClassification(), null, old.getDekName());
+            dekPolicyService.stampWindow(fresh, OffsetDateTime.now());
 
             old.setRotationStatus(RotationStatus.ROTATED);
             old.setRotatedAt(OffsetDateTime.now());

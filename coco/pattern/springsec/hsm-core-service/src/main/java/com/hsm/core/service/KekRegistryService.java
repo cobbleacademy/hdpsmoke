@@ -1,13 +1,17 @@
 package com.hsm.core.service;
 
 import com.hsm.core.config.HsmProperties;
+import com.hsm.core.model.EdekRecord;
 import com.hsm.core.model.KekRegistryEntry;
+import com.hsm.core.model.RotationStatus;
+import com.hsm.core.repository.EdekRecordRepository;
 import com.hsm.core.repository.KekRegistryEntryRepository;
 import com.hsm.core.web.ApiException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -43,11 +47,31 @@ import java.util.Optional;
 public class KekRegistryService {
 
     private final KekRegistryEntryRepository repository;
+    private final EdekRecordRepository edekRecordRepository;
+    private final DekPolicyService dekPolicyService;
     private final String legacyDefaultKekName;
 
-    public KekRegistryService(KekRegistryEntryRepository repository, HsmProperties properties) {
+    public KekRegistryService(KekRegistryEntryRepository repository, EdekRecordRepository edekRecordRepository,
+                              DekPolicyService dekPolicyService, HsmProperties properties) {
         this.repository = repository;
+        this.edekRecordRepository = edekRecordRepository;
+        this.dekPolicyService = dekPolicyService;
         this.legacyDefaultKekName = properties.azure().kekName();
+    }
+
+    /**
+     * Lifecycle fields of a kek_registry upsert (V16). A null field keeps the row's
+     * current value (or the default on a new row), so a caller that only sends
+     * kekName, as every caller before V16 did, never changes a policy.
+     */
+    public record DekPolicyInput(String rotationPolicy, String rotationPeriod, Boolean strict,
+                                 Integer graceDays, String expiryMode, Integer escrowRetentionDays) {
+        public static final DekPolicyInput NONE = new DekPolicyInput(null, null, null, null, null, null);
+
+        boolean isEmpty() {
+            return rotationPolicy == null && rotationPeriod == null && strict == null
+                    && graceDays == null && expiryMode == null && escrowRetentionDays == null;
+        }
     }
 
     public String resolve(String appId, String dekName, String dataClassification) {
@@ -97,8 +121,13 @@ public class KekRegistryService {
      * (app_id, dek_name, data_classification) updates kekName in place rather
      * than erroring.
      */
-    @Transactional
     public KekRegistryEntry addOrUpdateEntry(String appId, String dekName, String dataClassification, String kekName) {
+        return addOrUpdateEntry(appId, dekName, dataClassification, kekName, DekPolicyInput.NONE);
+    }
+
+    @Transactional
+    public KekRegistryEntry addOrUpdateEntry(String appId, String dekName, String dataClassification, String kekName,
+                                             DekPolicyInput policy) {
         if (kekName == null || kekName.isBlank()) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "kek_name is required");
         }
@@ -113,13 +142,136 @@ public class KekRegistryService {
                     });
         }
 
+        DekPolicyInput input = policy == null ? DekPolicyInput.NONE : policy;
+        boolean tier1 = !KekRegistryEntry.UNSET.equals(normalizedDekName) && KekRegistryEntry.UNSET.equals(normalizedClassification);
+        if (!input.isEmpty() && !tier1) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT,
+                    "rotation and expiry settings apply to a dek_name row only (dek_name set, data_classification empty)");
+        }
+
         KekRegistryEntry.Key key = new KekRegistryEntry.Key(appId, normalizedDekName, normalizedClassification);
         KekRegistryEntry existing = repository.findById(key).orElse(null);
+        KekRegistryEntry entry = existing != null ? existing
+                : new KekRegistryEntry(appId, normalizedDekName, normalizedClassification, kekName);
         if (existing != null) {
             existing.setKekName(kekName);
-            return repository.save(existing);
         }
-        return repository.save(new KekRegistryEntry(appId, normalizedDekName, normalizedClassification, kekName));
+        if (!input.isEmpty()) {
+            applyPolicy(entry, existing != null, input);
+        }
+        return repository.save(entry);
+    }
+
+    /**
+     * Validates and applies a policy change. Changes only ever lengthen the life of
+     * DEKs that already exist: grace and escrow retention can't shrink, escrow can't
+     * become shred, and expiry added to a name applies only to DEKs created from now
+     * on (expiry_effective_at). Moving a name onto calendar windows lets its current
+     * DEK run to the end of the window it is in.
+     */
+    private void applyPolicy(KekRegistryEntry entry, boolean existed, DekPolicyInput in) {
+        DekPolicy before = existed ? dekPolicyService.toPolicy(entry) : null;
+        DekPolicy.Rotation rotation;
+        DekPolicy.Expiry expiry;
+        try {
+            rotation = in.rotationPolicy() != null ? DekPolicy.Rotation.parse(in.rotationPolicy())
+                    : DekPolicy.Rotation.parse(entry.getRotationPolicy());
+            expiry = in.expiryMode() != null ? DekPolicy.Expiry.parse(in.expiryMode())
+                    : DekPolicy.Expiry.parse(entry.getExpiryMode());
+        } catch (IllegalArgumentException e) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, e.getMessage());
+        }
+        String period = in.rotationPeriod() != null ? in.rotationPeriod().trim().toUpperCase(java.util.Locale.ROOT)
+                : entry.getRotationPeriod();
+        boolean strict = in.strict() != null ? in.strict() : entry.isStrictWindow();
+        Integer grace = in.graceDays() != null ? in.graceDays() : entry.getGraceDays();
+        Integer escrowDays = in.escrowRetentionDays() != null ? in.escrowRetentionDays() : entry.getEscrowRetentionDays();
+
+        if (rotation == DekPolicy.Rotation.CALENDAR) {
+            try {
+                DekPolicy.months(period);
+            } catch (IllegalArgumentException e) {
+                throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, e.getMessage());
+            }
+        } else {
+            if (in.rotationPeriod() != null || Boolean.TRUE.equals(in.strict())) {
+                throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT,
+                        "rotation_period and strict apply to calendar rotation only");
+            }
+            period = null;
+            strict = false;
+        }
+        if (grace != null && grace < 0) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "grace_days must be 0 or more");
+        }
+        if (escrowDays != null && escrowDays < 1) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "escrow_retention_days must be 1 or more");
+        }
+        if (expiry != null && rotation == DekPolicy.Rotation.NONE) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT,
+                    "expiry_mode needs a rotating policy (age or calendar): with none nothing is ever rotated out");
+        }
+        if (expiry == DekPolicy.Expiry.ESCROW && !dekPolicyService.breakGlassEnabled()) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT,
+                    "expiry_mode escrow needs break-glass to be enabled (BREAK_GLASS_ENABLED) -- use shred, or none");
+        }
+        if (expiry != DekPolicy.Expiry.ESCROW) {
+            escrowDays = null;
+        }
+
+        OffsetDateTime effectiveAt = entry.getExpiryEffectiveAt();
+        if (before != null && before.expiry() != null && expiry != null) {
+            int newGrace = grace != null ? grace : dekPolicyService.defaultGraceDays();
+            if (newGrace < before.graceDays()) {
+                throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "grace_days can't be shortened (was "
+                        + before.graceDays() + "): that would retire existing DEKs earlier than promised");
+            }
+            if (before.expiry() == DekPolicy.Expiry.ESCROW && expiry == DekPolicy.Expiry.SHRED) {
+                throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT,
+                        "expiry_mode can't change from escrow to shred: existing DEKs were promised a break-glass copy");
+            }
+            if (before.expiry() == DekPolicy.Expiry.ESCROW) {
+                int newEscrow = escrowDays != null ? escrowDays : dekPolicyService.defaultEscrowRetentionDays();
+                if (newEscrow < before.escrowRetentionDays()) {
+                    throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "escrow_retention_days can't be shortened (was "
+                            + before.escrowRetentionDays() + ")");
+                }
+            }
+        } else if (expiry != null) {
+            // Expiry newly added: it applies only to DEKs created from now on.
+            effectiveAt = OffsetDateTime.now();
+        }
+        if (expiry == null) {
+            effectiveAt = null;
+        }
+
+        entry.setPolicy(rotation.wire(), period, strict, grace, expiry == null ? null : expiry.wire(), escrowDays, effectiveAt);
+
+        if (rotation == DekPolicy.Rotation.CALENDAR) {
+            // The current DEK of a name moving onto calendar windows runs to the end of
+            // the window it is in, rather than rotating at once.
+            OffsetDateTime now = OffsetDateTime.now();
+            edekRecordRepository.findByCurrentDekName(entry.getDekName())
+                    .filter(r -> r.getAppId().equals(entry.getAppId()) && r.getRotationStatus() == RotationStatus.CURRENT)
+                    .filter(r -> r.getValidUntil() == null)
+                    .ifPresent(r -> {
+                        r.setWindow(r.getCreatedAt(), DekPolicy.windowAt(entry.getRotationPeriod(), now).until());
+                        edekRecordRepository.save(r);
+                    });
+        }
+    }
+
+    /** Sets or clears a dek_name's legal hold (own scope: manage_legal_hold). 404 when the name isn't registered. */
+    @Transactional
+    public KekRegistryEntry setLegalHold(String appId, String dekName, boolean legalHold) {
+        if (dekName == null || dekName.isBlank()) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "dek_name is required");
+        }
+        KekRegistryEntry entry = repository.findByAppIdAndDekNameAndDataClassification(appId, dekName, KekRegistryEntry.UNSET)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND,
+                        "dek_name '" + dekName + "' is not registered to app '" + appId + "'"));
+        entry.setLegalHold(legalHold);
+        return repository.save(entry);
     }
 
     /** Admin surface -- DELETE /admin/kek-registry. Same UNSET normalization as addOrUpdateEntry. */

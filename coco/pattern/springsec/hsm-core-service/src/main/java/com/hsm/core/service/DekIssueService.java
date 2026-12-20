@@ -51,12 +51,15 @@ public class DekIssueService {
     private final HsmProperties properties;
     private final ClassificationGovernanceService classificationGovernance;
     private final DekNameRegistrationService dekNameRegistration;
+    private final RotationService rotationService;
+    private final DekPolicyService dekPolicyService;
 
     public DekIssueService(KekClient kekClient, KekRegistryService kekRegistryService,
                             EdekRecordRepository edekRecordRepository, AppRegistryService appRegistry,
                             AuditLogger auditLogger, HsmProperties properties,
                             ClassificationGovernanceService classificationGovernance,
-                            DekNameRegistrationService dekNameRegistration) {
+                            DekNameRegistrationService dekNameRegistration,
+                            RotationService rotationService, DekPolicyService dekPolicyService) {
         this.kekClient = kekClient;
         this.kekRegistryService = kekRegistryService;
         this.edekRecordRepository = edekRecordRepository;
@@ -65,6 +68,8 @@ public class DekIssueService {
         this.properties = properties;
         this.classificationGovernance = classificationGovernance;
         this.dekNameRegistration = dekNameRegistration;
+        this.rotationService = rotationService;
+        this.dekPolicyService = dekPolicyService;
     }
 
     public DekIssueResponse issue(DekIssueRequest request, String appId, String callerSub, String callerIp) {
@@ -148,6 +153,10 @@ public class DekIssueService {
                     record.setDataClassification(item.dataClassification());
                     edekRecordRepository.save(record);
                 }
+                // Strict calendar window (V16): a row whose window has ended is rotated
+                // here, before its DEK is reused -- after the grant checks above, so an
+                // unauthorized caller can never trigger a rotation.
+                record = rotationService.ensureCurrentWindow(record);
                 // Self-sufficient: reuse reads the KEK this row was actually wrapped
                 // under, straight off the record -- see EdekRecord's javadoc.
                 String kekName = record.getKekName() == null ? kekRegistryService.getLegacyDefaultKekName() : record.getKekName();
@@ -156,7 +165,8 @@ public class DekIssueService {
                 try {
                     byte[] wrappedForTransport = TransportWrapper.wrap(dek, callerPublicKey);
                     return DekIssueResultItem.success(item.key(), record.getEdekId(),
-                            Base64.getEncoder().encodeToString(wrappedForTransport), record.getAppId(), true);
+                            Base64.getEncoder().encodeToString(wrappedForTransport), record.getAppId(), true)
+                            .withPolicy(dekPolicyService.policyFor(record.getAppId(), name).rotation().wire(), record.getValidUntil());
                 } finally {
                     DekManager.zeroDek(dek);
                 }
@@ -173,10 +183,15 @@ public class DekIssueService {
             EdekRecord record = new EdekRecord(
                     edekId, appId, Base64.getEncoder().encodeToString(wrapResult.edekBytes()), wrapResult.kekVersion(), kekName,
                     DekManager.ALGORITHM, "utf8", item.dataClassification(), null, name);
+            if (named) {
+                dekPolicyService.stampWindow(record, java.time.OffsetDateTime.now());
+            }
             edekRecordRepository.save(record);
 
             byte[] wrappedForTransport = TransportWrapper.wrap(dek, callerPublicKey);
-            return DekIssueResultItem.success(item.key(), edekId, Base64.getEncoder().encodeToString(wrappedForTransport), appId, false);
+            DekIssueResultItem result = DekIssueResultItem.success(
+                    item.key(), edekId, Base64.getEncoder().encodeToString(wrappedForTransport), appId, false);
+            return named ? result.withPolicy(dekPolicyService.policyFor(appId, name).rotation().wire(), record.getValidUntil()) : result;
         } finally {
             DekManager.zeroDek(dek);
         }

@@ -15,6 +15,7 @@ import com.hsm.core.dto.DecryptResponse;
 import com.hsm.core.model.EdekRecord;
 import com.hsm.core.repository.EdekRecordRepository;
 import com.hsm.core.web.ApiException;
+import com.hsm.core.web.KeyGoneException;
 import com.hsm.core.web.CorrelationId;
 import com.hsm.crypto.DekManager;
 import org.slf4j.Logger;
@@ -52,12 +53,13 @@ public class DecryptionService {
     private final AuditLogger auditLogger;
     private final HsmProperties properties;
     private final ExecutorService batchExecutor;
+    private final DekAvailabilityGuard availabilityGuard;
 
     public DecryptionService(KekClient kekClient, KekRegistryService kekRegistryService,
                               EdekRecordRepository edekRecordRepository,
                               AppRegistryService appRegistry, DekCache dekCache,
                               PbacClient pbacClient, AuditLogger auditLogger, HsmProperties properties,
-                              ExecutorService batchExecutor) {
+                              ExecutorService batchExecutor, DekAvailabilityGuard availabilityGuard) {
         this.kekClient = kekClient;
         this.kekRegistryService = kekRegistryService;
         this.edekRecordRepository = edekRecordRepository;
@@ -67,6 +69,14 @@ public class DecryptionService {
         this.auditLogger = auditLogger;
         this.properties = properties;
         this.batchExecutor = batchExecutor;
+        this.availabilityGuard = availabilityGuard;
+    }
+
+    private static String goneReason(ApiException e) {
+        if (e instanceof KeyGoneException gone) {
+            return gone.isRecoverable() ? "edek_retired" : "edek_destroyed";
+        }
+        return "edek_not_found";
     }
 
     public DecryptResponse decrypt(DecryptRequest request, String appId, String callerSub, List<String> callerScopes, String callerIp) {
@@ -110,8 +120,10 @@ public class DecryptionService {
         String edekIdStr = resolvedEdekId.toString();
         Optional<EdekRecord> maybeRecord = edekRecordRepository.findById(resolvedEdekId);
         if (maybeRecord.isEmpty()) {
-            auditFail(appId, callerSub, edekIdStr, callerIp, "edek_not_found", request.endUserId(), null);
-            throw new ApiException(HttpStatus.NOT_FOUND, "EDEK not found");
+            // 410 when the DEK was retired to history (V16), else 404 as before.
+            ApiException missing = availabilityGuard.missing(resolvedEdekId);
+            auditFail(appId, callerSub, edekIdStr, callerIp, goneReason(missing), request.endUserId(), null);
+            throw missing;
         }
         EdekRecord record = maybeRecord.get();
         String ownerAppId = record.getAppId();
@@ -166,6 +178,16 @@ public class DecryptionService {
                         "iv_b64, ciphertext_b64, or tag_b64 do not belong to this edek_id. These fields must all "
                                 + "come from the same encrypt response -- mixing elements across different responses is not permitted.");
             }
+        }
+
+        // V16: refuse a DEK past its grace period (or an ended break-glass
+        // reactivation) on every request -- after the grant and PBAC checks, so only
+        // an authorized caller learns the key's state.
+        try {
+            availabilityGuard.checkUsable(record);
+        } catch (KeyGoneException gone) {
+            auditFail(appId, callerSub, edekIdStr, callerIp, goneReason(gone), request.endUserId(), null);
+            throw gone;
         }
 
         byte[] edekBytes = Base64.getDecoder().decode(record.getEdekBlob());

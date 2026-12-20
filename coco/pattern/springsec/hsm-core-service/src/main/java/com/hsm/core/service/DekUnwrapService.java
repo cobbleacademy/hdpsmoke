@@ -12,6 +12,7 @@ import com.hsm.core.dto.DekUnwrapResultItem;
 import com.hsm.core.model.EdekRecord;
 import com.hsm.core.repository.EdekRecordRepository;
 import com.hsm.core.web.ApiException;
+import com.hsm.core.web.KeyGoneException;
 import com.hsm.crypto.DekManager;
 import com.hsm.crypto.TransportWrapper;
 import org.slf4j.Logger;
@@ -48,9 +49,12 @@ public class DekUnwrapService {
     private final AuditLogger auditLogger;
     private final HsmProperties properties;
 
+    private final DekAvailabilityGuard availabilityGuard;
+
     public DekUnwrapService(KekClient kekClient, KekRegistryService kekRegistryService,
                              EdekRecordRepository edekRecordRepository, AppRegistryService appRegistry,
-                             AuditLogger auditLogger, HsmProperties properties) {
+                             AuditLogger auditLogger, HsmProperties properties, DekAvailabilityGuard availabilityGuard) {
+        this.availabilityGuard = availabilityGuard;
         this.kekClient = kekClient;
         this.kekRegistryService = kekRegistryService;
         this.edekRecordRepository = edekRecordRepository;
@@ -85,6 +89,10 @@ public class DekUnwrapService {
             try {
                 results.add(unwrapOne(item, appId, callerScopes, callerPublicKey));
                 successCount++;
+            } catch (KeyGoneException e) {
+                // V16: the item's detail starts with key_retired / key_destroyed.
+                results.add(DekUnwrapResultItem.error(item.key(), e.getError() + ": " + e.getMessage()));
+                failureCount++;
             } catch (ApiException e) {
                 results.add(DekUnwrapResultItem.error(item.key(), e.getMessage()));
                 failureCount++;
@@ -105,7 +113,7 @@ public class DekUnwrapService {
     private DekUnwrapResultItem unwrapOne(DekUnwrapItem item, String appId, List<String> callerScopes, PublicKey callerPublicKey) {
         Optional<EdekRecord> maybeRecord = edekRecordRepository.findById(item.edekId());
         if (maybeRecord.isEmpty()) {
-            throw new ApiException(HttpStatus.NOT_FOUND, "EDEK not found");
+            throw availabilityGuard.missing(item.edekId());   // 410 when retired (V16), else 404
         }
         EdekRecord record = maybeRecord.get();
         String ownerAppId = record.getAppId();
@@ -118,6 +126,7 @@ public class DekUnwrapService {
 
         String kekName = record.getKekName() == null ? kekRegistryService.getLegacyDefaultKekName() : record.getKekName();
         byte[] edekBytes = Base64.getDecoder().decode(record.getEdekBlob());
+        availabilityGuard.checkUsable(record);   // V16: 410 past grace / after a reactivation ends
         byte[] dek = kekClient.unwrapDek(edekBytes, kekName, record.getKekVersion());
         try {
             byte[] wrappedForTransport = TransportWrapper.wrap(dek, callerPublicKey);
