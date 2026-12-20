@@ -1,0 +1,28 @@
+# An expert-determination profile whose tokens change every calendar quarter
+# (java/docs/DEIDENTIFICATION.md sections 4.8, 4.9 and 7.2). The token key is named,
+# not pinned: deid-giftcard-lumen-tok is registered in kek_registry with
+#   rotation_policy: calendar, rotation_period: P3M, strict: true
+# so each run uses the current quarter's DEK and the manifest records its edek_id.
+# A name that rotates by age is refused: tokens must not change mid-window.
+#
+#   fpe  FF1: same length and layout (a card number still looks like one), reversible with the key
+#   siv  AES-SIV: a joinable token, reversible with the key, tamper-evident
+#
+# Both are derived from the value, so neither is allowed on an identifier under safe-harbor.
+id: lumen-quarterly
+version: 1
+vendor: lumen-insights
+hipaa-basis: expert-determination
+expert-report: "ER-2026-014 (statistician's determination, on file with Privacy)"
+token-key-dek-name: deid-giftcard-lumen-tok
+token-domain: member
+fields:
+  - { name: member_id,   phi: member-id,   method: siv }
+  - { name: card_number, phi: card-number, decrypt: true, method: fpe, domain: card, alphabet: digits }
+  - { name: phone,       phi: phone,       method: fpe, domain: phone, alphabet: digits }
+  - { name: card_pin,    method: drop }
+  - { name: zip,         phi: zip,         method: generalize, to: zip3 }
+  - { name: amount,      method: passthrough }
+  - { name: status,      method: passthrough }
+output:
+  file: "giftcards_lumen_{yyyyMMdd}.csv"
