@@ -95,6 +95,14 @@ public final class DeidJob {
         /** One {@code v1.} field value, decrypted. */
         String decryptToString(String token);
 
+        /**
+         * hsm-core's current DEK for a token key named in the profile
+         * ({@code token-key-dek-name}), with the name's rotation policy.
+         */
+        default HsmCryptoClient.NamedDek currentNamedDek(String dekName) {
+            throw new UnsupportedOperationException("this Hsm can't resolve token-key-dek-name");
+        }
+
         /** A whole file in the HSM encrypted file format, decrypted. */
         byte[] decryptFile(InputStream in);
 
@@ -115,6 +123,11 @@ public final class DeidJob {
                 }
 
                 @Override
+                public HsmCryptoClient.NamedDek currentNamedDek(String dekName) {
+                    return client.currentNamedDek(dekName);
+                }
+
+                @Override
                 public byte[] decryptFile(InputStream in) {
                     ByteArrayOutputStream out = new ByteArrayOutputStream();
                     client.decryptFile(in, out);
@@ -127,6 +140,31 @@ public final class DeidJob {
                 }
             };
         }
+    }
+
+    /** Rotation policies a token key may have: tokens must not change under the vendor mid-window. */
+    static final java.util.Set<String> TOKEN_KEY_POLICIES = java.util.Set.of("none", "calendar");
+
+    /**
+     * Resolves {@code token-key-dek-name} to hsm-core's current DEK for it. Refused when
+     * the name rotates by age (or hsm-core is too old to say): an age rotation would
+     * silently change every token the vendor has. A calendar name gives each window its
+     * own key, so tokens change on the window boundary only, as intended.
+     */
+    static DeidProfile resolveTokenKey(DeidProfile profile, Hsm hsm, String runId) {
+        String name = profile.tokenKeyDekName();
+        HsmCryptoClient.NamedDek dek = hsm.currentNamedDek(name);
+        if (dek.rotationPolicy() == null) {
+            throw new IllegalStateException("token-key-dek-name '" + name + "': hsm-core didn't report the name's "
+                    + "rotation policy (it needs V16); pin token-key-edek-id instead");
+        }
+        if (!TOKEN_KEY_POLICIES.contains(dek.rotationPolicy())) {
+            throw new IllegalStateException("token-key-dek-name '" + name + "' rotates by " + dek.rotationPolicy()
+                    + "; a token key must be registered with rotation_policy none or calendar");
+        }
+        log.info("deid_token_key run_id={} dek_name={} edek_id={} rotation_policy={} valid_until={}", runId, name,
+                dek.edekId(), dek.rotationPolicy(), dek.validUntil());
+        return profile.withTokenKeyEdekId(dek.edekId());
     }
 
     /** What a run produced. In a dry run the files are named but not written. */
@@ -192,7 +230,8 @@ public final class DeidJob {
         log.info("deid_start run_id={} profile={} version={} vendor={} basis={} dry_run={}", runId, profile.id(),
                 profile.version(), profile.vendor(), profile.basis().label(), config.dryRun());
 
-        boolean needsKeys = uses(profile, Method.TOKENIZE) || uses(profile, Method.SURROGATE);
+        boolean needsKeys = profile.usesTokenKey() || uses(profile, Method.SURROGATE);
+        final String profileId = profile.id();
         boolean needsDecrypt = profile.fields().stream().anyMatch(f -> f.decrypt() && f.method() != Method.DROP);
         boolean fileEncrypted = switch (config.source().type()) {
             case CSV -> config.source().csv() != null && config.source().csv().encrypted();
@@ -210,6 +249,9 @@ public final class DeidJob {
             if (needsKeys || needsDecrypt || fileEncrypted) {
                 hsm = hsmFactory.get();
             }
+            if (profile.tokenKeyDekName() != null && profile.usesTokenKey()) {
+                profile = resolveTokenKey(profile, hsm, runId);
+            }
             boolean jdbcSource = config.source().type() == ClientProperties.Deid.Source.Type.JDBC;
             if (jdbcSource || DeidPipeline.needsSurrogateTable(profile)) {
                 dataSource = dataSourceFactory.get();
@@ -220,7 +262,7 @@ public final class DeidJob {
             try {
                 ProfileValidator.validate(profile, sourceColumns);
             } catch (DeidValidationException e) {
-                e.problems().forEach(p -> log.error("deid_profile_problem run_id={} profile={} problem={}", runId, profile.id(), p));
+                e.problems().forEach(p -> log.error("deid_profile_problem run_id={} profile={} problem={}", runId, profileId, p));
                 throw e;
             }
             if (source instanceof JdbcRecordSource jdbc) {

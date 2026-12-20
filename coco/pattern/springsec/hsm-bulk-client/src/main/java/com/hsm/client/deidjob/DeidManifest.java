@@ -59,11 +59,21 @@ public final class DeidManifest {
         m.put("started_at", String.valueOf(run.startedAt()));
         m.put("completed_at", run.completedAt() == null ? null : run.completedAt().toString());
 
-        boolean tokenize = uses(profile, Method.TOKENIZE);
+        boolean tokenize = profile.usesTokenKey();
         boolean surrogate = uses(profile, Method.SURROGATE);
         Map<String, Object> keys = new LinkedHashMap<>();
-        keys.put("token", tokenize ? Map.of("edek_id", String.valueOf(profile.tokenKeyEdekId()),
-                "epoch", profile.tokenEpoch()) : null);
+        Map<String, Object> token = null;
+        if (tokenize) {
+            // edek_id is the key this run used: with a calendar token-key-dek-name it
+            // changes each window, and reversing fpe/siv output needs exactly this one.
+            token = new LinkedHashMap<>();
+            token.put("edek_id", String.valueOf(profile.tokenKeyEdekId()));
+            if (profile.tokenKeyDekName() != null) {
+                token.put("dek_name", profile.tokenKeyDekName());
+            }
+            token.put("epoch", profile.tokenEpoch());
+        }
+        keys.put("token", token);
         keys.put("surrogate", surrogate ? Map.of("edek_id", String.valueOf(run.surrogateKeyEdekId())) : null);
         m.put("keys", keys);
 
