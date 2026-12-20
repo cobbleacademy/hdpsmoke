@@ -146,6 +146,47 @@ public class HsmCryptoClient implements AutoCloseable {
         }
     }
 
+    /**
+     * hsm-core answered that the DEK was retired under its name's expiry policy (HTTP 410
+     * on /decrypt, or a {@code key_retired:} / {@code key_destroyed:} item on
+     * /dek/unwrap). Retrying won't help. {@code key_retired} can be brought back for a
+     * few hours with break-glass (escrow); {@code key_destroyed} can't.
+     */
+    public static class KeyGoneException extends HsmCryptoClientException {
+        public static final String KEY_RETIRED = "key_retired";
+        public static final String KEY_DESTROYED = "key_destroyed";
+
+        private final String error;
+
+        public KeyGoneException(String error, String message) {
+            super(message);
+            this.error = error;
+        }
+
+        /** {@link #KEY_RETIRED} or {@link #KEY_DESTROYED}. */
+        public String error() {
+            return error;
+        }
+
+        /** Whether break-glass could bring the key back (escrowed, not yet destroyed). */
+        public boolean recoverable() {
+            return KEY_RETIRED.equals(error);
+        }
+
+        /** The exception for an unwrap item's error detail, or null when the detail isn't a 410 reason. */
+        static KeyGoneException fromDetail(String detail) {
+            if (detail == null) {
+                return null;
+            }
+            for (String error : new String[]{KEY_RETIRED, KEY_DESTROYED}) {
+                if (detail.startsWith(error)) {
+                    return new KeyGoneException(error, "dek/unwrap failed: " + detail);
+                }
+            }
+            return null;
+        }
+    }
+
     // ---- encrypt ----
 
     /** Mints a fresh DEK for this call -- unset-dekName default, DEK-per-call, unchanged. */
@@ -219,6 +260,24 @@ public class HsmCryptoClient implements AutoCloseable {
         return new String(decrypt(ciphertextToken), StandardCharsets.UTF_8);
     }
 
+    /** A named DEK as hsm-core resolves it now, with the name's V16 policy (null fields from an older hsm-core). */
+    public record NamedDek(String dekName, UUID edekId, String ownerAppId, String rotationPolicy, String validUntil) {
+    }
+
+    /**
+     * hsm-core's current DEK for {@code dekName} (minting one if the name has none),
+     * with its rotation policy and, for a calendar name, its window end. The wrapped
+     * DEK in the answer is discarded; use {@link #unwrapDek} for the key itself.
+     */
+    public NamedDek currentNamedDek(String dekName) {
+        checkOpen();
+        SvcClient.IssueResult r = svcClient.issueWithPolicy(List.of(new SvcClient.IssueItem("named-dek", null, dekName))).get(0);
+        if (!"success".equals(r.status())) {
+            throw new HsmCryptoClientException("dek/issue failed for '" + dekName + "': " + r.detail());
+        }
+        return new NamedDek(dekName, r.edekId(), r.ownerAppId(), r.rotationPolicy(), r.validUntil());
+    }
+
     /**
      * The raw DEK for {@code edekId}, through the same decrypt cache (one /dek/unwrap
      * per edek_id per TTL). For callers that derive their own keys from a named DEK,
@@ -236,7 +295,8 @@ public class HsmCryptoClient implements AutoCloseable {
         List<SvcClient.UnwrapResult> results = svcClient.unwrap(List.of(new SvcClient.UnwrapItem("decrypt", edekId)));
         SvcClient.UnwrapResult result = results.get(0);
         if (!"success".equals(result.status())) {
-            throw new HsmCryptoClientException("dek/unwrap failed: " + result.detail());
+            KeyGoneException gone = KeyGoneException.fromDetail(result.detail());
+            throw gone != null ? gone : new HsmCryptoClientException("dek/unwrap failed: " + result.detail());
         }
         byte[] dek = TransportWrapper.unwrap(Base64.getDecoder().decode(result.wrappedDekB64()), privateKey);
         return new CachedUnwrappedDek(result.ownerAppId(), dek);
