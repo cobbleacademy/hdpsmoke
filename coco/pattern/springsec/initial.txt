@@ -956,6 +956,21 @@ Add an encrypted column to the table using the package's existing encrypt functi
 
 Run it with decrypt: true removed first: the dry run should list the column under ciphertext_not_marked_decrypt. With it restored, the run should complete. Without the grant, the run should fail before writing anything, naming the edek_id.
 ----------------------------------------------------------------------------------------------------------------------------------
+FPE/SIV paths
+chassis/hsm-crypto-core/src/main/java/com/hsm/crypto/Ff1.java: FF1 encrypt and decrypt, and the minimum length.
+chassis/hsm-crypto-core/src/test/java/com/hsm/crypto/FpeSivVectorsTest.java: the NIST FF1 samples.
+hsm-crypto-client/src/main/java/com/hsm/client/deid/transform/FpeTransform.java: the method.
+hsm-crypto-client/src/main/java/com/hsm/client/deid/TokenKeyProvider.java: the HKDF key and its label.
+hsm-crypto-client/src/main/java/com/hsm/client/deid/TransformRegistry.java: builds the transform from the profile field (alphabet and domain).
+hsm-crypto-client/src/test/java/com/hsm/client/deid/FpeSivTransformTest.java: the tests.
+hsm-crypto-client/src/test/resources/deid-test-vectors.json: the expected outputs, "fpe" section.
+chassis/hsm-crypto-core/src/main/java/com/hsm/crypto/Ff1.java: FF1 encrypt and decrypt, and the minimum length.
+chassis/hsm-crypto-core/src/test/java/com/hsm/crypto/FpeSivVectorsTest.java: the NIST FF1 samples.
+hsm-crypto-client/src/main/java/com/hsm/client/deid/transform/FpeTransform.java: the method.
+hsm-crypto-client/src/main/java/com/hsm/client/deid/TokenKeyProvider.java: the HKDF key and its label.
+hsm-crypto-client/src/main/java/com/hsm/client/deid/TransformRegistry.java: builds the transform from the profile field (alphabet and domain).
+hsm-crypto-client/src/test/java/com/hsm/client/deid/FpeSivTransformTest.java: the tests.
+hsm-crypto-client/src/test/resources/deid-test-vectors.json: the expected outputs, "fpe" section.
 ----------------------------------------------------------------------------------------------------------------------------------
 ----------------------------------------------------------------------------------------------------------------------------------
 ----------------------------------------------------------------------------------------------------------------------------------
