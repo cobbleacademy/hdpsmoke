@@ -1,0 +1,26 @@
+# Demo C: a safe-harbor file. Needs hsm-core and the surrogate table (README.md).
+# Direct identifiers are dropped and unique IDs become random surrogates.
+# Source: giftcards_demo.
+id: demo-c-surrogate
+version: 1
+vendor: demo-vendor
+hipaa-basis: safe-harbor
+surrogate-scope: demo-vendor
+fields:
+  - { name: id,                            method: passthrough }        # demo only: a row number, to line rows up
+  - { name: member_id,   phi: member-id,   method: surrogate, domain: member }
+  - { name: card_number, phi: card-number, method: surrogate, domain: card, normalize: digits }
+  - { name: first_name,  phi: name,        method: drop }
+  - { name: last_name,   phi: name,        method: drop }
+  - { name: ssn,         phi: ssn,         method: drop }
+  - { name: email,       phi: email,       method: drop }
+  - { name: phone,       phi: phone,       method: drop }
+  - { name: dob,         phi: birth-date,  method: generalize, to: birth-year }
+  - { name: age,         phi: age,         method: generalize, to: age-90 }
+  - { name: zip,         phi: zip,         method: generalize, to: zip3 }
+  - { name: issued_date, phi: date,        method: generalize, to: year }
+  - { name: amount,                        method: passthrough }
+  - { name: card_pin,                      method: drop }
+output:
+  file: "demo_c_{run}.csv"
+  rename: { member_id: member_ref, card_number: card_ref }

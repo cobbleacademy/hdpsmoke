@@ -1,0 +1,19 @@
+# Demo A: the methods that need no key. Runs with Databricks only (README.md).
+# Each line shows a different option. Source: giftcards_demo.
+id: demo-a-no-keys
+version: 1
+hipaa-basis: minimum-necessary
+fields:                                    # a column not listed here is dropped
+  - { name: id,                            method: passthrough }        # to line rows up with the source
+  - { name: first_name,  phi: name,        method: mask, keep-first: 1 }
+  - { name: last_name,   phi: name,        method: mask, fixed-length: 5 }              # hides the length too
+  - { name: ssn,         phi: ssn,         method: mask, keep-last: 4, preserve: ["-"] }
+  - { name: email,       phi: email,       method: mask, keep: domain, keep-first: 1 }
+  - { name: phone,       phi: phone,       method: mask, keep-last: 4, char: "#" }
+  - { name: dob,         phi: birth-date,  method: generalize, to: birth-year }         # also: input-format, over-89-as, as-of
+  - { name: age,         phi: age,         method: generalize, to: age-band, width: 10 }   # or to: age-90
+  - { name: zip,         phi: zip,         method: generalize, to: zip3 }
+  - { name: issued_date, phi: date,        method: generalize, to: year }
+  - { name: amount,                        method: passthrough }
+  - { name: card_pin,                      method: drop }               # never-export: drop is the only choice
+output: { file: "demo_a_{run}.csv" }

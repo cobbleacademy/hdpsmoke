@@ -1,0 +1,17 @@
+# Demo B: the methods that use the profile's token key. Needs hsm-core (README.md).
+# Source: giftcards_demo.
+id: demo-b-token-key
+version: 1
+hipaa-basis: minimum-necessary             # safe-harbor allows none of these on an identifier
+# One DEK for the whole file. Register the name with rotation_policy none or calendar,
+# or pin one DEK instead:  token-key-edek-id: <edek_id printed by --init-key>
+token-key-dek-name: deid-demo-tok
+fields:
+  - { name: id,                            method: passthrough }
+  - { name: member_id,   phi: member-id,   method: siv,      domain: member }             # reversible token
+  - { name: email,       phi: email,       method: tokenize, domain: email, normalize: lower }   # one-way token
+  - { name: ssn,         phi: ssn,         method: fpe,      domain: ssn }                # keeps the format; reversible
+  - { name: phone,       phi: phone,       method: fpe,      domain: phone }
+  - { name: card_number, phi: card-number, method: fpe,      domain: card, alphabet: digits }
+  - { name: amount,                        method: passthrough }
+output: { file: "demo_b_{run}.csv" }
