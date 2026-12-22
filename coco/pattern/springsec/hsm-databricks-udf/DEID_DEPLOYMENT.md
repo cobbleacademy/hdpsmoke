@@ -13,7 +13,8 @@ Job definitions to start from are in [`jobs/`](jobs/).
 > **First deployment: check the items in section 9.** The job is tested on local
 > Spark 4.0 and Postgres 16 (`tests/deid/spark/run-tests.sh`), not yet on
 > Databricks itself. Section 11 is a step-by-step first test on a workspace,
-> with its own test table and profiles in [`jobs/test/`](jobs/test/).
+> with its own test table and profiles in [`jobs/test/`](jobs/test/). To show every
+> method on 20 rows, use [`jobs/demo/`](jobs/demo/README.md).
 
 ## 1. What you need
 

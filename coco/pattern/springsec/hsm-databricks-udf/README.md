@@ -31,6 +31,7 @@ src/hsm_databricks_udf/
   deid/                   # hsm-deid: profiles, validator, methods, the Spark job (DEIDENTIFICATION.md §17)
 jobs/                     # Databricks job definitions for hsm-deid (serverless, dedicated, init-key STATIC and JWT)
   test/                   # a first test on a workspace: table, profiles, job (DEID_DEPLOYMENT.md §11)
+  demo/                   # 20 made-up rows through every method: table, profiles, notebook, local preview
 ```
 
 ## Running the tests
