@@ -7,6 +7,9 @@ De-identify it according to a **profile**, and write **one CSV file** plus a
 small manifest. The file is then sent to the vendor by the existing transfer
 process (MFT/SFTP). This job doesn't deliver files.
 
+> **New to this?** Start with the short guide, [`DEID_GUIDE.md`](DEID_GUIDE.md), and the
+> [20-row demo](../../hsm-databricks-udf/jobs/demo/README.md).
+
 > **Not legal advice.** The privacy officer decides, for each vendor, whether
 > the file is a *minimum-necessary* disclosure under a BAA or *Safe Harbor*
 > de-identified data, and signs off every profile before it runs on

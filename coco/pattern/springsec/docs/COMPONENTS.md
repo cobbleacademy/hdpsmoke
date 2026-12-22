@@ -2,7 +2,8 @@
 
 What each part of this repository is, how it runs and what it talks to, with a
 link to where the details live. Architecture and design are in the linked
-docs; this page is the map.
+docs; this page is the map. For a plain-language introduction, see
+[`PLATFORM_GUIDE.md`](PLATFORM_GUIDE.md).
 
 ## The system in one paragraph
 
