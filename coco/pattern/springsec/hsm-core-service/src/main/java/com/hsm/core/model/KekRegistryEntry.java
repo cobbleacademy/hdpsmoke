@@ -94,6 +94,10 @@ public class KekRegistryEntry {
     @Column(name = "expiry_effective_at")
     private OffsetDateTime expiryEffectiveAt;
 
+    // V17: data, token or surrogate. See KeyUse.
+    @Column(name = "key_use", nullable = false, length = 16)
+    private String keyUse = "data";
+
     protected KekRegistryEntry() {
         // JPA
     }
@@ -178,6 +182,16 @@ public class KekRegistryEntry {
         this.expiryMode = expiryMode;
         this.escrowRetentionDays = escrowRetentionDays;
         this.expiryEffectiveAt = expiryEffectiveAt;
+        this.updatedAt = OffsetDateTime.now();
+    }
+
+    public String getKeyUse() {
+        return keyUse;
+    }
+
+    /** KekRegistryService refuses a change once the name has a DEK. */
+    public void setKeyUse(KeyUse keyUse) {
+        this.keyUse = keyUse.wire();
         this.updatedAt = OffsetDateTime.now();
     }
 

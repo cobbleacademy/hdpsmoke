@@ -82,6 +82,10 @@ public class EdekHistoryRecord {
     @Column(name = "destroyed_at")
     private OffsetDateTime destroyedAt;
 
+    // V17: data, token or surrogate. See KeyUse.
+    @Column(name = "key_use", nullable = false, length = 16)
+    private String keyUse = "data";
+
     protected EdekHistoryRecord() {
         // JPA
     }
@@ -101,6 +105,7 @@ public class EdekHistoryRecord {
         h.rotatedAt = hot.getRotatedAt();
         h.validFrom = hot.getValidFrom();
         h.validUntil = hot.getValidUntil();
+        h.keyUse = hot.getKeyUse().wire();
         h.retiredAt = now;
         h.expiryMode = expiryMode;
         return h;
@@ -127,6 +132,10 @@ public class EdekHistoryRecord {
 
     public boolean isDestroyed() {
         return STATUS_DESTROYED.equals(status);
+    }
+
+    public String getKeyUse() {
+        return keyUse;
     }
 
     public UUID getEdekId() {

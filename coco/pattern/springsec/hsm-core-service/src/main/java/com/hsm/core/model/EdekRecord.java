@@ -108,6 +108,10 @@ public class EdekRecord {
     @Column(name = "reactivated_until")
     private OffsetDateTime reactivatedUntil;
 
+    // V17: data, token or surrogate. See KeyUse.
+    @Column(name = "key_use", nullable = false, length = 16)
+    private String keyUse = "data";
+
     protected EdekRecord() {
         // JPA
     }
@@ -115,6 +119,13 @@ public class EdekRecord {
     public EdekRecord(UUID edekId, String appId, String edekBlob, String kekVersion, String kekName,
                        String algorithm, String encoding, String dataClassification,
                        String fingerprint, String dekName) {
+        this(edekId, appId, edekBlob, kekVersion, kekName, algorithm, encoding, dataClassification, fingerprint,
+                dekName, KeyUse.DATA);
+    }
+
+    public EdekRecord(UUID edekId, String appId, String edekBlob, String kekVersion, String kekName,
+                       String algorithm, String encoding, String dataClassification,
+                       String fingerprint, String dekName, KeyUse keyUse) {
         this.edekId = edekId;
         this.appId = appId;
         this.edekBlob = edekBlob;
@@ -127,7 +138,12 @@ public class EdekRecord {
         this.fingerprint = fingerprint;
         this.dekName = dekName;
         this.currentDekName = dekName;
+        this.keyUse = keyUse.wire();
         this.createdAt = OffsetDateTime.now();
+    }
+
+    public KeyUse getKeyUse() {
+        return KeyUse.parse(keyUse);
     }
 
     public UUID getEdekId() {
