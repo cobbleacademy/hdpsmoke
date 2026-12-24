@@ -38,7 +38,7 @@ final class DeidJobTestSupport {
     }
 
     /** hsm-core with three DEKs: the token key, the surrogate-table key and a column DEK. */
-    static final class FakeHsm implements DeidJob.Hsm {
+    static class FakeHsm implements DeidJob.Hsm {
         final Map<UUID, byte[]> deks = new HashMap<>();
         final AtomicInteger unwraps = new AtomicInteger();
         boolean closed;

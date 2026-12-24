@@ -1,11 +1,17 @@
 package com.hsm.client.deidjob;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.hsm.client.HsmCryptoClient;
 import com.hsm.client.deid.DeidProfile;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.yaml.snakeyaml.Yaml;
 
 import java.io.InputStream;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -75,5 +81,40 @@ class DeidTokenKeyNameTest {
         IllegalStateException old = assertThrows(IllegalStateException.class,
                 () -> DeidJob.resolveTokenKey(profile(), hsm(null), "run-1"));
         assertTrue(old.getMessage().contains("pin token-key-edek-id instead"), old.getMessage());
+    }
+
+    /** What checkPinnedKey logs for a key with these details. */
+    private static List<ILoggingEvent> pinnedKeyLog(HsmCryptoClient.KeyInfo info) {
+        Logger logger = (Logger) LoggerFactory.getLogger(DeidJob.class);
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        logs.start();
+        logger.addAppender(logs);
+        try {
+            DeidJob.checkPinnedKey(new DeidJobTestSupport.FakeHsm() {
+                @Override
+                public HsmCryptoClient.KeyInfo keyInfo(UUID edekId, String keyUse) {
+                    assertEquals("token", keyUse);
+                    return info;
+                }
+            }, EDEK, "token", "run-1");
+        } finally {
+            logger.detachAppender(logs);
+        }
+        return logs.list;
+    }
+
+    @Test
+    void aPinnedKeyThatWillBeRetiredIsAWarningAndOneThatOnlyRotatesIsNot() {
+        assertEquals(List.of(), pinnedKeyLog(new HsmCryptoClient.KeyInfo(EDEK, "token", "deid-x-tok", "age", null, null, null)));
+        List<ILoggingEvent> logs = pinnedKeyLog(new HsmCryptoClient.KeyInfo(EDEK, "token", "deid-x-tok", "age", null, "shred", 14));
+        assertEquals(1, logs.size());
+        assertEquals(Level.WARN, logs.get(0).getLevel());
+        assertTrue(logs.get(0).getFormattedMessage().startsWith("deid_pinned_key_expires"), logs.get(0).getFormattedMessage());
+    }
+
+    @Test
+    void initKeyExpectsTheUseItsNameSays() {
+        assertEquals("token", DeidInitKeyCommand.keyUse("deid-giftcard-zen-tok"));
+        assertEquals("surrogate", DeidInitKeyCommand.keyUse("deid-giftcard-surrogate"));
     }
 }
