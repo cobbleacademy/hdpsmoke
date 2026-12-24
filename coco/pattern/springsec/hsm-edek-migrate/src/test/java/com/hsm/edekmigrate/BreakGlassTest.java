@@ -65,7 +65,8 @@ class BreakGlassTest {
                     + " rotation_status VARCHAR(16) NOT NULL CHECK (rotation_status IN ('current','pending','rotated')),"
                     + " created_at TIMESTAMP WITH TIME ZONE, rotated_at TIMESTAMP WITH TIME ZONE, fingerprint VARCHAR(16),"
                     + " dek_name VARCHAR(256), current_dek_name VARCHAR(256) UNIQUE, valid_from TIMESTAMP WITH TIME ZONE,"
-                    + " valid_until TIMESTAMP WITH TIME ZONE, reactivated_until TIMESTAMP WITH TIME ZONE)");
+                    + " valid_until TIMESTAMP WITH TIME ZONE, reactivated_until TIMESTAMP WITH TIME ZONE,"
+                    + " key_use VARCHAR(16) DEFAULT 'data' NOT NULL)");
             st.execute("CREATE TABLE " + SCHEMA + ".edek_records_history (edek_id UUID PRIMARY KEY,"
                     + " app_id VARCHAR(128) NOT NULL, dek_name VARCHAR(256), kek_name VARCHAR(127), kek_version VARCHAR(64),"
                     + " algorithm VARCHAR(32) NOT NULL, encoding VARCHAR(16) NOT NULL, data_classification VARCHAR(32),"
@@ -73,7 +74,8 @@ class BreakGlassTest {
                     + " valid_from TIMESTAMP WITH TIME ZONE, valid_until TIMESTAMP WITH TIME ZONE,"
                     + " retired_at TIMESTAMP WITH TIME ZONE NOT NULL, expiry_mode VARCHAR(8) NOT NULL,"
                     + " status VARCHAR(16) NOT NULL, escrow_kek_name VARCHAR(127), escrow_kek_version VARCHAR(64),"
-                    + " escrow_blob TEXT, escrow_until TIMESTAMP WITH TIME ZONE, destroyed_at TIMESTAMP WITH TIME ZONE)");
+                    + " escrow_blob TEXT, escrow_until TIMESTAMP WITH TIME ZONE, destroyed_at TIMESTAMP WITH TIME ZONE,"
+                    + " key_use VARCHAR(16) DEFAULT 'data' NOT NULL)");
             st.execute("CREATE TABLE " + SCHEMA + ".break_glass_events (event_id UUID PRIMARY KEY, edek_id UUID NOT NULL,"
                     + " operator VARCHAR(256) NOT NULL, reason VARCHAR(512) NOT NULL, ticket VARCHAR(64) NOT NULL,"
                     + " reactivated_at TIMESTAMP WITH TIME ZONE NOT NULL,"
@@ -138,6 +140,23 @@ class BreakGlassTest {
 
     private int reactivate(UUID id, int hours) {
         return breakGlass.reactivate(id, hours, "ops.oncall", "customer dispute #42", "INC-1001", errStream());
+    }
+
+    @Test
+    void reactivationKeepsTheKeyUse() throws SQLException {
+        UUID token = retired("retired", at(24 * 30));
+        UUID data = retired("retired", at(24 * 30));
+        try (PreparedStatement ps = db.prepareStatement("UPDATE " + SCHEMA + ".edek_records_history SET key_use = 'token' WHERE edek_id = ?")) {
+            ps.setObject(1, token);
+            ps.executeUpdate();
+        }
+        if (!db.getAutoCommit()) {
+            db.commit();
+        }
+        assertEquals(0, reactivate(token, 4), err());
+        assertEquals(0, reactivate(data, 4), err());
+        assertEquals("token", hot(token, "key_use"));
+        assertEquals("data", hot(data, "key_use"));
     }
 
     private Object hot(UUID id, String column) throws SQLException {

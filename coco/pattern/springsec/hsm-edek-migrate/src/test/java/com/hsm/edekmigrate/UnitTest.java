@@ -26,10 +26,30 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** The pieces that need no database: row hash, key ids, arguments, the HTTP stack. */
 class UnitTest {
 
+    /** row("ab", "n")'s hash as computed by the version before V17. */
+    private static final String PRE_V17_HASH =
+            "c85e641dbd7924655e61f8877caa339019408bb800fe25dc0adc2250460e13f9";
+
     private static EdekRow row(String fingerprint, String currentName) {
         return new EdekRow(UUID.fromString("00000000-0000-0000-0000-000000000001"), "payments-svc", "blob", "v1", null,
                 null, null, null, "AES-256-GCM", "utf8", null, "current",
                 OffsetDateTime.of(2026, 1, 2, 3, 4, 5, 0, ZoneOffset.UTC), null, fingerprint, "n", currentName);
+    }
+
+    @Test
+    void theSourceHashCountsKeyUseOnlyWhenItIsNotData() {
+        EdekRow data = row("ab", "n");
+        assertEquals("data", data.keyUse());
+        assertNotEquals(data.sourceHash(), withKeyUse(data, "token").sourceHash());
+        assertNotEquals(withKeyUse(data, "surrogate").sourceHash(), withKeyUse(data, "token").sourceHash());
+        assertEquals(PRE_V17_HASH, data.sourceHash(), "rows staged before V17 must not look changed");
+    }
+
+    private static EdekRow withKeyUse(EdekRow r, String keyUse) {
+        return new EdekRow(r.edekId(), r.appId(), r.edekBlob(), r.kekVersion(), r.kekName(), r.previousKekName(),
+                r.previousKekVersion(), r.previousEdekBlob(), r.algorithm(), r.encoding(), r.dataClassification(),
+                r.rotationStatus(), r.createdAt(), r.rotatedAt(), r.fingerprint(), r.dekName(), r.currentDekName(),
+                r.validFrom(), r.validUntil(), r.reactivatedUntil(), keyUse);
     }
 
     @Test

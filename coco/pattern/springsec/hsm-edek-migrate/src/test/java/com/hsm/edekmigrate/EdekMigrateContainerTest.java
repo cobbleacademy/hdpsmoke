@@ -573,10 +573,11 @@ class EdekMigrateContainerTest {
 
     private static void insert(Connection db, EdekRow r) throws SQLException {
         try (PreparedStatement ps = db.prepareStatement("INSERT INTO hsm_crypto.edek_records (" + EdekRow.COLUMNS
-                + ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")) {
+                + ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")) {
             Object[] v = {r.edekId(), r.appId(), r.edekBlob(), r.kekVersion(), r.kekName(), r.previousKekName(),
                     r.previousKekVersion(), r.previousEdekBlob(), r.algorithm(), r.encoding(), r.dataClassification(),
-                    r.rotationStatus(), r.createdAt(), r.rotatedAt(), r.fingerprint(), r.dekName(), r.currentDekName()};
+                    r.rotationStatus(), r.createdAt(), r.rotatedAt(), r.fingerprint(), r.dekName(), r.currentDekName(),
+                    r.validFrom(), r.validUntil(), r.reactivatedUntil(), r.keyUse()};
             for (int i = 0; i < v.length; i++) {
                 ps.setObject(i + 1, v[i]);
             }
