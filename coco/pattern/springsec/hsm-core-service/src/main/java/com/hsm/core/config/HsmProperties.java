@@ -29,7 +29,8 @@ public record HsmProperties(
         ClassificationGovernance classificationGovernance,
         DekNameRegistration dekNameRegistration,
         DekRetirement dekRetirement,
-        BreakGlass breakGlass
+        BreakGlass breakGlass,
+        KeyUseCheck keyUse
 ) {
 
     public record Azure(
@@ -245,6 +246,21 @@ public record HsmProperties(
 
         public DekNameRegistration {
             mode = mode == null ? Mode.SHADOW : mode;
+        }
+    }
+
+    /**
+     * KeyUseService (V17): may a DEK be used for something other than its key_use
+     * (data, token or surrogate)? off: no check. warn: logged and audited, allowed.
+     * enforce (default): refused with 422. /decrypt is never checked.
+     */
+    public record KeyUseCheck(
+            Mode mode
+    ) {
+        public enum Mode { OFF, WARN, ENFORCE }
+
+        public KeyUseCheck {
+            mode = mode == null ? Mode.ENFORCE : mode;
         }
     }
 }
