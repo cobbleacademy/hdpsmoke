@@ -601,8 +601,7 @@ required for a first version.
   wrapping in `AzureKeyVaultKekClient`.
 - ~~Tier 3: long-lived per-app keypair vs. ephemeral per-batch keypair~~ —
   **resolved, built**: long-lived per-app (`app_registrations.public_key_pem`),
-  provisioned via a direct DB write for the PoC — no admin endpoint yet (see
-  the still-open bullet below).
+  provisioned with `POST /admin/apps/keys`.
 - Tier 3: whether an admin capability to revoke individual scopes from an
   existing app (not just today's active/inactive toggle) gets built
   generally, or scoped narrowly to just `dek_issue`/`dek_unwrap` — **still

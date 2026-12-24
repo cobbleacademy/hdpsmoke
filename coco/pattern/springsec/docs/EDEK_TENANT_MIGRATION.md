@@ -52,6 +52,10 @@ or later. `analyze` reports any row with `reactivated_until` set as a problem: e
 the break-glass reactivation (`break-glass end`) and let A's retirement sweep remove
 it before the move.
 
+**V17's `key_use`** is copied the same way, so both sides must be at V17 or later for
+this version of the tool. It's part of the source hash only when it isn't `data`, so rows
+staged before V17 don't look changed.
+
 **`edek_records_history` and `break_glass_events` are not moved by the tool.**
 Retired rows have no live DEK to re-wrap. Escrow copies are wrapped under the
 break-glass RSA key, which doesn't depend on the tenant's KEK; copy both tables with

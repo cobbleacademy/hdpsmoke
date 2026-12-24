@@ -885,6 +885,8 @@ file name and SHA-256) or `deid_export_failed`.
 | `field 'x', row N: not an ISO date or date-time; set input-format` | A date column in another format | Add `input-format` to the field |
 | `the surrogate table ... is missing or unusable` | `deid_surrogate` not created, wrong schema, or no SELECT/INSERT grant | The DBA applies `deid/deid-surrogate-<db>.sql` from the jar; set `client.deid.surrogate.schema` |
 | `client.deid.surrogate.key-edek-id ... is required` | The profile uses `surrogate`, the key isn't configured | `--deid.init-key --name deid-<app>-surrogate`, then set `DEID_SURROGATE_KEY_EDEK_ID` |
+| `... has key_use 'data', so it can't be used as a 'token' key` (or `'surrogate'`) | The key's name isn't registered with that `key_use`, or already has a data DEK | Register a new name with the right `key_use` (`ADMIN_OPERATIONS.md` "Key use per `dek_name`") and create the key again |
+| `deid_pinned_key_expires` (warning, the run succeeds) | The pinned key's name has an `expiry_mode`, so the key will be retired after it rotates | Plan a new key before then, or put a legal hold on the name |
 | `output file ... already exists; not overwriting it` | A second run on the same day with a `{yyyyMMdd}` name, and the MFT hasn't moved the first file | Let the MFT archive it, or put `{run}` in `output.file` |
 | `CSV row N has 7 fields, the header has 6` | A malformed CSV source row | Fix the file, or set `on-bad-row: SKIP` (counted in the manifest) |
 | `JSON record N (line L) isn't valid JSON at column C` / `is a JSON array, not an object` / `repeats a key` | A malformed JSON Lines record | Fix the file, or set `on-bad-row: SKIP` (counted in the manifest) |
@@ -902,7 +904,7 @@ review (method, `phi`, null rate and distinct count per field, the passthrough
 fields, the columns dropped by default, unmarked ciphertext) and writes nothing,
 not even surrogate rows.
 
-**Creating keys:** `--deid.init-key --name deid-<app>-<vendor>-tok` (one token
+**Creating keys:** register the name with its `key_use` first. Then `--deid.init-key --name deid-<app>-<vendor>-tok` (one token
 key per vendor) or `--name deid-<app>-surrogate` prints the `edek_id` to pin.
 Needs `dek_issue`; remove that scope once the keys exist (see "Closing out
 `dek_issue`/`dek_unwrap` access" above). Never disable the KEK version a pinned

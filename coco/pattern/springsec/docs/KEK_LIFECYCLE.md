@@ -319,6 +319,30 @@ tier-1 `kek_registry` row: app + name, no classification) can say how its DEK
 rotates and what happens to old DEKs. A name with no policy behaves exactly as
 before: rotated by age, old DEKs kept forever.
 
+### 8.0 Key use (V17)
+
+One key, one job. Each registered `dek_name` has a `key_use`, copied to every DEK made
+for it:
+
+| `key_use` | The DEK is used for | Stored `algorithm` |
+|---|---|---|
+| `data` (default) | encrypting values and files directly: `/encrypt`, local encryption after `/dek/issue` | `AES-256-GCM` |
+| `token` | de-identification: HKDF derives the `tokenize`, `fpe` and `siv` keys | `HKDF-SHA256` |
+| `surrogate` | the surrogate table: HKDF derives its lookup and encryption keys | `HKDF-SHA256` |
+
+- It's a label set by `POST /admin/kek-registry`, not something read from the name.
+  Every DEK from before V17, and every name without a row, is `data`.
+- `/encrypt` and `/encrypt/batch` refuse a `token` or `surrogate` key. `/dek/issue`
+  takes an optional `key_use` per item (left out means `data`) and refuses a DEK of
+  another use. `/dek/unwrap` checks only when the item has a `key_use`. `/decrypt` never
+  checks, so stored data stays readable.
+- `hsm.key-use.mode` (`KEY_USE_MODE`): `off`, `warn` (log `key_use_mismatch` and audit
+  `key_use_check`, allow) or `enforce` (default: 422, `error_code` `key_use_mismatch`).
+- A name's use is fixed once it has a DEK (409 on a change): register a new name.
+- Rotation, retirement, break-glass and `hsm-edek-migrate` keep it. It doesn't affect
+  the KEK: keys of all three uses can share one KEK and version.
+- It prevents mistakes, not misuse: an app that holds a raw DEK can do anything with it.
+
 ### 8.1 Rotation policy
 
 | `rotation_policy` | What rotates the DEK | Typical use |
@@ -334,9 +358,9 @@ before: rotated by age, old DEKs kept forever.
 - A run that started on a DEK finishes on it: rotation never changes a DEK under a
   caller mid-request.
 - Changes apply to future windows only; existing DEKs are never shortened.
-- `/dek/issue` reports `rotation_policy` and `valid_until` per named item, but only
-  when asked (`X-Response-Detail: full`), so clients built before V16 see the same
-  response as before.
+- `/dek/issue` and (from V17) `/dek/unwrap` report the policy, the window end and the
+  expiry per item, but only when asked (`X-Response-Detail: full`), so clients built
+  before V16 see the same response as before. Fields: API_VERSIONS.md.
 
 ### 8.2 Expiry: what happens to rotated DEKs
 

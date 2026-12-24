@@ -149,6 +149,42 @@ DEK window and retirement fields on `GET /admin/edek/{edekId}`; `410` with
 items, only with `X-Response-Detail: full`. All additive: a v1 or v2 client that
 doesn't use them sees no change. Design: KEK_LIFECYCLE.md section 8.
 
+## V17 additions (both versions)
+
+Same in v1 and v2, names cased per version (`key_use` / `keyUse`). Nothing changes for a
+client that doesn't use them.
+
+**Requests** (optional): `key_use` on `/dek/issue` and `/dek/unwrap` items, and on
+`POST /admin/kek-registry`. v2 of an hsm-core older than V17 rejects it as an unknown
+field, so the clients send it only when set.
+
+**Responses**, only with `X-Response-Detail: full`:
+
+| Field | `/dek/issue` item | `/dek/unwrap` item |
+|---|---|---|
+| `key_use`, `algorithm`, `data_classification`, `kek_version` | yes | yes |
+| `rotation_policy`, `valid_until` | since V16 | yes |
+| `expiry_mode`, `grace_days` (absent when nothing will retire this DEK) | yes | yes |
+| `dek_name` | no, the caller sent it | yes |
+| `error_code` on a failed item | yes | yes |
+
+`data_classification` is the stored one. The KEK name and the wrapped-by-KEK blob are
+left out on purpose. `detail` texts are unchanged.
+
+| `error_code` | Meaning |
+|---|---|
+| `key_use_mismatch` | The DEK is registered for another use |
+| `key_use_invalid` | Not `data`, `token` or `surrogate` |
+| `access_denied`, `grant_required` | No grant on another app's DEK |
+| `dek_name_not_registered` | Register the name first |
+| `classification_mismatch`, `classification_not_approved` | Classification rules |
+| `edek_not_found` | No such DEK |
+| `key_retired`, `key_destroyed` | Retired by its name's expiry policy |
+| `request_refused` | Any other refusal; read `detail` |
+| `internal_error` | Failed inside the service |
+
+`key_use` is also on the `/admin/kek-registry` and `GET /admin/edek/{edekId}` responses.
+
 ## Not done yet
 
 - **The platform VirtualService and Apigee routes** for core/bulk `/v2` (above). Until

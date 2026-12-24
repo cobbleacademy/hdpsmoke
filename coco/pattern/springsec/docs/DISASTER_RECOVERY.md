@@ -86,6 +86,9 @@ restored this way is decryptable until then. Treat a restore across a shred as a
 data-retention event and run the sweep (or leave `DEK_RETIREMENT_ENABLED` on) right
 after.
 
+**Break-glass and `hsm-edek-migrate` need V17** from this version on: a reactivated DEK
+keeps its `key_use`, so the tool reads that column.
+
 ## Tier 0: break-glass escrow KEK (separate vault)
 
 The RSA key that escrow copies are wrapped under lives in its own Key Vault / Managed

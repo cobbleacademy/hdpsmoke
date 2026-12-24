@@ -435,8 +435,22 @@ HMAC, HKDF and AES-GCM all run in BC-FIPS.
 | Token key | `deid-<app>-<vendor>-tok` (one per vendor) | Profile: `token-key-edek-id` or `token-key-dek-name` | `hsm-deid-tokenize-v1`, `hsm-deid-fpe-ff1-v1`, `hsm-deid-siv-v1` (L = 64) | The profile uses `tokenize`, `fpe` or `siv` |
 | Surrogate-table key | `deid-<app>-surrogate` (one per data owner) | Job config: `client.deid.surrogate.key-edek-id` | `hsm-deid-surrogate-lookup-v1`, `hsm-deid-surrogate-enc-v1` | The profile uses `surrogate` |
 
-**Creating a key.** `hsm-bulk-client --deid.init-key --name <dek-name>` calls
-`/dek/issue` and prints the `edek_id`.
+**Creating a key.** First register its name with `key_use` `token` (token key) or
+`surrogate` (surrogate-table key), with `POST /admin/kek-registry` (ADMIN_OPERATIONS.md
+"Key use per `dek_name`"). Then `hsm-bulk-client --deid.init-key --name <dek-name>` calls
+`/dek/issue` and prints the `edek_id`. It asks for a `surrogate` key when the name ends
+in `-surrogate`, otherwise for a `token` key; hsm-core refuses a name registered with
+another use, or not registered (that's a `data` name).
+
+The methods `drop`, `mask`, `generalize` and `passthrough` need no key.
+
+**Checked at the start of each run (V17).** Before reading any record, the job asks
+hsm-core about each pinned key. A key of the wrong use, a retired one or a missing grant
+fails the run. A key whose name has an `expiry_mode` logs the warning
+`deid_pinned_key_expires`: it works now, but once it's rotated and its grace period ends,
+runs fail and `fpe`/`siv` output can't be reversed. Rotation by age alone is no reason
+for a warning, as the next paragraph explains. An hsm-core older than V17 can't answer;
+the job logs `deid_pinned_key_not_checked` and goes on.
 
 **Why pin by `edek_id`:**
 
@@ -445,7 +459,6 @@ HMAC, HKDF and AES-GCM all run in BC-FIPS.
 - `/dek/unwrap` resolves by `edek_id` whatever the rotation status
   (`DekUnwrapService`). The pinned key keeps working and tokens never change
   by accident.
-- **This is why hsm-core needs no change.**
 
 **Changing a vendor's token key** is a deliberate step: create a new key,
 update the profile, raise `token-epoch`, tell the vendor.
@@ -770,10 +783,10 @@ VALUES ('giftcard-deid-export', 'giftcard-svc', 'giftcards.email', 'decrypt', CU
 
 - **DEK names are global.** `deid-<app>-<vendor>-tok` must not already
   belong to another app.
-- **Name registration** (`DEK_NAME_REGISTRATION_MODE`; `enforce` in the Helm
-  charts, `shadow` in the code default): the new name must first be
-  registered for this app (`POST /admin/kek-registry` with `dek_name`), or the
-  key isn't created (403). A name can be registered to one app only (409).
+- **Name registration:** the new name must first be registered for this app
+  (`POST /admin/kek-registry` with `dek_name` and `key_use`), or the key isn't
+  created: 403 where `DEK_NAME_REGISTRATION_MODE` is `enforce` (the Helm charts),
+  else a `key_use` refusal (422). A name can be registered to one app only (409).
   See ADMIN_OPERATIONS.md "Only registered `dek_name`s".
 - **Classification governance** (`CLASSIFICATION_GOVERNANCE_ENFORCE`, off
   by default): if the key is issued with a `data_classification` and
@@ -785,8 +798,8 @@ VALUES ('giftcard-deid-export', 'giftcard-svc', 'giftcards.email', 'decrypt', CU
 
 1. Migration merged and deployed: `app_id`, scopes, grants.
 2. Public key provisioned (`POST /admin/apps/keys`); authentication set up.
-3. Keys created with `--deid.init-key` if the profile uses `tokenize` or
-   `surrogate`; their `edek_id`s go into the profile or job config.
+3. Key names registered with their `key_use`, then keys created with
+   `--deid.init-key`, if the profile uses `tokenize`, `fpe`, `siv` or `surrogate`; their `edek_id`s go into the profile or job config.
 4. A dry run (`--dry-run --sample 100`) passes: it decrypts a sample of each
    `decrypt: true` field, so a missing grant or key fails here.
 

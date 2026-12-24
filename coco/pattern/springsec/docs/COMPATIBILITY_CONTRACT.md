@@ -87,7 +87,7 @@ How `/dek/issue` and `/dek/unwrap` hand a raw DEK to the calling app.
 
 ## C5 EDEK record (`edek_records`)
 
-Schema owner: **`hsm-core-service` Flyway** (`db/migration/V1…V16`), schema
+Schema owner: **`hsm-core-service` Flyway** (`db/migration/V1…V17`), schema
 `${CRYPTO_SCHEMA}`. Access tables (`app_registrations`, `app_grants`,
 `app_dek_grants`, `app_classification_grants`) live in `${ACCESS_SCHEMA}`.
 
@@ -97,7 +97,7 @@ Schema owner: **`hsm-core-service` Flyway** (`db/migration/V1…V16`), schema
 | `app_id` | owning app; source of the C2 AAD |
 | `edek_blob` | standard base64 of the Managed-HSM-wrapped DEK |
 | `kek_name`, `kek_version` | which KEK/version wrapped `edek_blob`. `kek_name` NULL = legacy row, meaning `AZURE_KEK_NAME` (backfilled on the next rotation) |
-| `algorithm` | `AES-256-GCM` |
+| `algorithm` | what the raw DEK is used with: `AES-256-GCM`, or `HKDF-SHA256` for a `token` or `surrogate` key (V17) |
 | `encoding` | `utf8` \| `base64` — how `/decrypt` returns plaintext |
 | `rotation_status` | `current` \| `pending` \| `rotated`. Rotated rows stay decryptable |
 | `fingerprint` | C3; nullable |
@@ -105,6 +105,7 @@ Schema owner: **`hsm-core-service` Flyway** (`db/migration/V1…V16`), schema
 | `previous_kek_name`, `previous_kek_version`, `previous_edek_blob` | single-level undo buffer for rekey |
 | `valid_from`, `valid_until` (V16) | a calendar-policy DEK's window; NULL for every other row |
 | `reactivated_until` (V16) | set only on a break-glass reactivated row; the retirement sweep deletes the row after it |
+| `key_use` (V17) | `data` (default, and every older row) \| `token` \| `surrogate`; also on `kek_registry` and `edek_records_history` |
 
 **V16 companions:** `edek_records_history` (retired DEKs: same `edek_id`, owner,
 `kek_name`, no live `edek_blob`; `escrow_blob` wrapped under the break-glass RSA
@@ -112,7 +113,7 @@ key for `escrow`) and `break_glass_events`. A token whose `edek_id` is only in h
 answers `410` (C10), never `404`. A pre-V16 build ignores all of this: it reads none
 of the new columns, and with retirement off (Helm default) no row ever moves.
 
-Rules: **additive, nullable columns only** while two builds share the database;
+Rules: **additive columns only, nullable or with a default** (V17's `key_use`), while two builds share the database;
 **only one release runs Flyway** during an overlap (the other runs with
 `spring.flyway.enabled=false`); never drop or rename a column that a running build
 reads.
@@ -183,7 +184,9 @@ length-prefixed frames, chunk payload markers). Pinned by golden files in
   hsm-crypto-client builds before V16 rejected unknown response fields. From V16 the
   Java client's mappers ignore unknown fields (`SvcClient`), and the Python client
   always did, so later additions only need a client release first ("ship readers
-  first").
+  first"). V17's fields and `error_code`, on `/dek/issue` and `/dek/unwrap`, are opt-in
+  the same way (API_VERSIONS.md). Item `detail` texts are unchanged: the Java client
+  reads the `key_retired:` / `key_destroyed:` prefix.
 - **hsm-core-service error body: `{"detail": "<message>"}`.** hsm-file-service
   uses its own `{"error_code", "message", "request_id"}` (see `FILE_SERVICE.md`). The
   chassis error format must keep both available until every client has migrated.

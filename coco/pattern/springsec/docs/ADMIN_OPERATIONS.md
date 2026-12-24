@@ -301,6 +301,31 @@ curl -X POST "$BASE/admin/kek-registry" \
   instead (see the 3-tier resolution in `KekRegistryService`). Those name no
   `dek_name`, so they register nothing and several apps may each have one.
 
+### Key use per `dek_name` (V17)
+
+`key_use` on the same call says what the name's DEK is for: `data` (default), `token`
+(de-identification `tokenize`/`fpe`/`siv`) or `surrogate` (the surrogate table). Only on
+a `dek_name` row; left out, it keeps its current value. Details: KEK_LIFECYCLE.md
+section 8.0.
+
+```bash
+curl -X POST "$BASE/admin/kek-registry" -H "Authorization: Bearer $OPS_ADMIN_TOKEN" -H "X-App-ID: ops-admin" \
+  -H "Content-Type: application/json" \
+  -d '{"app_id":"giftcard-svc","dek_name":"deid-giftcard-zen-tok","kek_name":"kek-giftcard",
+       "key_use":"token","rotation_policy":"none"}'
+```
+
+- **Register de-identification keys before their first use, in every registration
+  mode.** An unregistered name is a `data` name, so the job is refused.
+- 409 when the name already has a DEK of another use: register a new name. 422 for an
+  unknown value or a row without a `dek_name`.
+- `hsm.key-use.mode` (env `KEY_USE_MODE`, Helm `config.keyUseMode`): `off`, `warn` or
+  `enforce` (default). A refusal is a 422 and audit `key_use_check status=denied`; on
+  `/dek/issue`, `/dek/unwrap` and the batch endpoints only that item fails.
+- **Upgrading:** apply V17 before the new hsm-core starts. Register `token` and
+  `surrogate` names only once every hsm-core and hsm-bulk-service pod runs V17 code: an
+  older pod doesn't check, and one that rotates such a name labels the new DEK `data`.
+
 ### Rotation and expiry policy per `dek_name` (V16)
 
 The same call takes the name's DEK lifecycle policy (design: KEK_LIFECYCLE.md
@@ -320,7 +345,7 @@ section 8). All optional; a field left out keeps its current value; only on a
 curl -X POST "$BASE/admin/kek-registry" -H "Authorization: Bearer $OPS_ADMIN_TOKEN" -H "X-App-ID: ops-admin" \
   -H "Content-Type: application/json" \
   -d '{"app_id":"giftcard-svc","dek_name":"deid-giftcard-lumen-tok","kek_name":"kek-giftcard",
-       "rotation_policy":"calendar","rotation_period":"P3M","strict":true}'
+       "key_use":"token","rotation_policy":"calendar","rotation_period":"P3M","strict":true}'
 ```
 
 422 for an invalid combination (period without calendar, expiry with `none`,
@@ -341,7 +366,7 @@ curl -X POST "$BASE/admin/kek-registry/legal-hold" -H "Authorization: Bearer $OP
 `GET /admin/edek/{edekId}` also answers for a retired DEK (from
 `edek_records_history`), with `retirement_status` (`retired` or `destroyed`),
 `retired_at` and `escrow_until`, and shows `valid_from`, `valid_until` and
-`reactivated_until` for any DEK.
+`reactivated_until` for any DEK, and its `key_use`.
 
 ### Only registered `dek_name`s
 

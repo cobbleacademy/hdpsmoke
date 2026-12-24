@@ -454,6 +454,19 @@ enforced by separate services (`DekNameRegistrationService` vs.
 `KekRegistryService`) and apply at different points in the request lifecycle
 (before vs. after an `EdekRecord` exists). Decrypt never consults either.
 
+**Key use (V17).** The row also says what the name's DEK is for (`key_use`: `data`,
+`token` or `surrogate`). `KeyUseService` refuses other uses after the ownership and grant
+checks, so a caller without access learns nothing from the message. It's a guard against
+mistakes, not an access control: `/decrypt` never checks it (KEK_LIFECYCLE.md section 8.0).
+
+**Lifecycle policy and legal hold (V16).** The same tier-1 row carries the name's
+rotation and expiry policy (`manage_kek_registry`, as above). Legal hold has its own
+scope, `manage_legal_hold` (`POST /admin/kek-registry/legal-hold`): stopping
+retirement for litigation is a legal decision, separate from registering names and
+choosing KEKs, and is usually held by a different team. Break-glass reactivation is
+not an API permission at all: it is the out-of-band CLI under Azure PIM on the
+escrow vault (KEK_LIFECYCLE.md section 8.4).
+
 **Only the exact-`dek_name` tier registers a name.** A classification-level
 or per-app-default `kek_registry` row (`dek_name` unset) names no specific
 `dek_name`, registers nothing, and several apps may each have one.
