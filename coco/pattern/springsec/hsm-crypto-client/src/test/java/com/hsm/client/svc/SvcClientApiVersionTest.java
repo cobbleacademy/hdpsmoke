@@ -76,6 +76,32 @@ class SvcClientApiVersionTest {
     }
 
     @Test
+    void keyUseIsSentOnlyWhenSet() {
+        unwrap(SvcConfig.ApiVersion.V2);
+        assertTrue(!bodies.get(0).contains("keyUse"), "an older hsm-core v2 rejects unknown fields: " + bodies.get(0));
+        SvcClient.UnwrapItem token = new SvcClient.UnwrapItem("k", EDEK, "token");
+        new SvcClient(config(SvcConfig.ApiVersion.V2)).unwrap(List.of(token));
+        new SvcClient(config(null)).unwrap(List.of(token));
+        assertTrue(bodies.get(1).contains("\"keyUse\":\"token\""), bodies.get(1));
+        assertTrue(bodies.get(2).contains("\"key_use\":\"token\""), bodies.get(2));
+    }
+
+    @Test
+    void unwrapWithPolicyReadsTheFullDetailFieldsAndCopesWithoutThem() {
+        SvcClient.UnwrapResult old = new SvcClient(config(null)).unwrapWithPolicy(List.of(new SvcClient.UnwrapItem("k", EDEK))).get(0);
+        assertEquals(null, old.keyUse());
+        server.removeContext("/api/sensec/hsm/v1/dek/unwrap");
+        respond("/api/sensec/hsm/v1/dek/unwrap", "{\"items\":[{\"key\":\"k\",\"status\":\"success\",\"edek_id\":\"" + EDEK
+                + "\",\"wrapped_dek_b64\":\"d3JhcHBlZA==\",\"owner_app_id\":\"owner\",\"key_use\":\"token\",\"dek_name\":\"deid-x-tok\","
+                + "\"expiry_mode\":\"shred\",\"grace_days\":14,\"a_later_field\":1}]}");
+        SvcClient.UnwrapResult now = new SvcClient(config(null)).unwrapWithPolicy(List.of(new SvcClient.UnwrapItem("k", EDEK))).get(0);
+        assertEquals("token", now.keyUse());
+        assertEquals("deid-x-tok", now.dekName());
+        assertEquals("shred", now.expiryMode());
+        assertEquals(14, now.graceDays());
+    }
+
+    @Test
     void v2IsCamelCaseOnTheV2Prefix() {
         SvcClient.UnwrapResult result = unwrap(SvcConfig.ApiVersion.V2);
         assertEquals(List.of("/api/sensec/hsm/v2/dek/unwrap"), paths);
