@@ -38,6 +38,12 @@ class IssueResult:
     # the name's rotation policy (age, none or calendar) and a calendar DEK's window end.
     rotation_policy: str | None = None
     valid_until: str | None = None
+    # V17, also with_policy only: data, token or surrogate; what the DEK is used with; how
+    # it ends (None: nothing will retire it).
+    key_use: str | None = None
+    algorithm: str | None = None
+    expiry_mode: str | None = None
+    grace_days: int | None = None
 
 
 @dataclass(slots=True)
@@ -45,6 +51,14 @@ class UnwrapResult:
     edek_id: str
     wrapped_dek_b64: str
     owner_app_id: str   # the record's true, permanent owner -- required as the AES-GCM AAD; see cache.py
+    # V17, only when asked for (unwrap_dek(..., with_policy=True)); as on IssueResult.
+    dek_name: str | None = None
+    rotation_policy: str | None = None
+    valid_until: str | None = None
+    key_use: str | None = None
+    algorithm: str | None = None
+    expiry_mode: str | None = None
+    grace_days: int | None = None
 
 
 class CaBundleAdapter(HTTPAdapter):
@@ -88,18 +102,22 @@ class SvcClient:
             "Content-Type": "application/json",
         }
 
-    def issue_dek(self, dek_name: str, data_classification: str | None = None, with_policy: bool = False) -> IssueResult:
+    def issue_dek(self, dek_name: str, data_classification: str | None = None, with_policy: bool = False,
+                  key_use: str | None = None) -> IssueResult:
         """
         POST /dek/issue with a single item. Batched multi-item calls aren't
         exposed here -- one DEK is fetched per distinct dek_name, then cached
         for the worker process's lifetime (see cache.py), so batching this
         specific call adds complexity without a real throughput win.
+
+        ``key_use`` (V17: data, token or surrogate) is what the DEK will be used for;
+        hsm-core refuses a DEK of another use, and takes None as data. Sent only when set:
+        API v2 of an hsm-core older than V17 rejects the field.
         """
-        body = {
-            "items": [
-                {"key": "1", "name": dek_name, "data_classification": data_classification}
-            ]
-        }
+        item = {"key": "1", "name": dek_name, "data_classification": data_classification}
+        if key_use is not None:
+            item["key_use"] = key_use
+        body = {"items": [item]}
         data = self._post("/dek/issue", body, {"X-Response-Detail": "full"} if with_policy else None)
         item = _first_result_or_raise(data, "items")
         return IssueResult(
@@ -109,14 +127,34 @@ class SvcClient:
             reused=item.get("reused", False),
             rotation_policy=item.get("rotation_policy"),
             valid_until=item.get("valid_until"),
+            key_use=item.get("key_use"),
+            algorithm=item.get("algorithm"),
+            expiry_mode=item.get("expiry_mode"),
+            grace_days=item.get("grace_days"),
         )
 
-    def unwrap_dek(self, edek_id: str) -> UnwrapResult:
-        """POST /dek/unwrap with a single item, for decrypting a row whose edek_id is already known."""
-        body = {"items": [{"key": "1", "edek_id": edek_id}]}
-        data = self._post("/dek/unwrap", body)
+    def unwrap_dek(self, edek_id: str, key_use: str | None = None, with_policy: bool = False) -> UnwrapResult:
+        """
+        POST /dek/unwrap with a single item, for decrypting a row whose edek_id is already
+        known. ``key_use`` as on issue_dek, except that None means no check.
+        """
+        item = {"key": "1", "edek_id": edek_id}
+        if key_use is not None:
+            item["key_use"] = key_use
+        data = self._post("/dek/unwrap", {"items": [item]}, {"X-Response-Detail": "full"} if with_policy else None)
         item = _first_result_or_raise(data, "items")
-        return UnwrapResult(edek_id=item["edek_id"], wrapped_dek_b64=item["wrapped_dek_b64"], owner_app_id=item["owner_app_id"])
+        return UnwrapResult(
+            edek_id=item["edek_id"],
+            wrapped_dek_b64=item["wrapped_dek_b64"],
+            owner_app_id=item["owner_app_id"],
+            dek_name=item.get("dek_name"),
+            rotation_policy=item.get("rotation_policy"),
+            valid_until=item.get("valid_until"),
+            key_use=item.get("key_use"),
+            algorithm=item.get("algorithm"),
+            expiry_mode=item.get("expiry_mode"),
+            grace_days=item.get("grace_days"),
+        )
 
     def _post(self, path: str, body: dict, extra_headers: dict | None = None) -> dict:
         url = f"{self._config.base_url}{path}"

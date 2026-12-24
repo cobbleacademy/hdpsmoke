@@ -73,14 +73,20 @@ class HsmCoreClient:
         from ..udf import decrypt
         return decrypt(token, self._credentials_json)
 
-    def issue(self, dek_name: str):
+    def issue(self, dek_name: str, key_use: str):
         svc, _ = self._client()
-        return svc.issue_dek(dek_name)
+        return svc.issue_dek(dek_name, key_use=key_use)
+
+    def key_info(self, edek_id: uuid.UUID, key_use: str):
+        """Checks that a pinned key can be used as ``key_use`` (token or surrogate): hsm-core's
+        details of it, or an error when it can't be or is retired."""
+        svc, _ = self._client()
+        return svc.unwrap_dek(str(edek_id), key_use=key_use, with_policy=True)
 
     def current_named_dek(self, dek_name: str):
         """hsm-core's current DEK for a named token key, with the name's rotation policy."""
         svc, _ = self._client()
-        return svc.issue_dek(dek_name, with_policy=True)
+        return svc.issue_dek(dek_name, with_policy=True, key_use="token")
 
 
 TOKEN_KEY_POLICIES = frozenset({"none", "calendar"})
@@ -103,6 +109,22 @@ def resolve_token_key(profile, hsm, run_id: str):
     log.info("deid_token_key run_id=%s dek_name=%s edek_id=%s rotation_policy=%s valid_until=%s", run_id, name,
              r.edek_id, r.rotation_policy, r.valid_until)
     return profile.with_token_key_edek_id(uuid.UUID(str(r.edek_id)))
+
+
+def check_pinned_key(hsm, edek_id: uuid.UUID, key_use: str, run_id: str) -> None:
+    """
+    As DeidJob.checkPinnedKey: before anything is read, a pinned key must be of the right
+    use and still usable. One whose name has an expiry_mode works today but will be retired
+    some day, and then later runs fail and fpe/siv output can't be reversed: a warning.
+    """
+    r = hsm.key_info(edek_id, key_use)
+    if r.key_use is None:
+        log.info("deid_pinned_key_not_checked run_id=%s edek_id=%s key_use=%s (hsm-core is older than V17)",
+                 run_id, edek_id, key_use)
+    elif r.expiry_mode is not None:
+        log.warning("deid_pinned_key_expires run_id=%s edek_id=%s dek_name=%s key_use=%s expiry_mode=%s grace_days=%s "
+                    "valid_until=%s (once it's rotated and the grace period ends, runs with this key fail)",
+                    run_id, edek_id, r.dek_name, r.key_use, r.expiry_mode, r.grace_days, r.valid_until)
 
 
 @dataclass
@@ -188,6 +210,10 @@ class DeidJob:
                                    "the job has no hsm-core credentials")
             if profile.token_key_dek_name is not None and profile.uses_token_key:
                 profile = resolve_token_key(profile, self.hsm, run_id)
+            elif profile.uses_token_key and profile.token_key_edek_id is not None:
+                check_pinned_key(self.hsm, profile.token_key_edek_id, "token", run_id)
+            if key_id is not None:
+                check_pinned_key(self.hsm, key_id, "surrogate", run_id)
             processor = BatchProcessor(profile, hsm=self.hsm, clock=self.clock, surrogate_key_edek_id=key_id,
                                        key_column=self.s.key_column)
             if pipeline.needs_surrogate_table(profile):

@@ -147,6 +147,12 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(status)
 
 
+def key_use_of(name: str) -> str:
+    """The key_use --init-key expects: surrogate for deid-…-surrogate, else token. The name's
+    kek_registry row decides; hsm-core refuses a name not registered with this use."""
+    return "surrogate" if name.endswith("-surrogate") else "token"
+
+
 def run(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
     main_log_setup()
@@ -159,7 +165,7 @@ def run(argv: list[str] | None = None) -> int:
         if not credentials:
             print("--init-key needs hsm-core credentials (--hsm-credentials-key)", file=sys.stderr)
             return 2
-        r = HsmCoreClient(credentials).issue(args.name)
+        r = HsmCoreClient(credentials).issue(args.name, key_use_of(args.name))
         print(json.dumps({"edek_id": r.edek_id, "owner_app_id": r.owner_app_id, "reused": r.reused}))
         return 0
 
