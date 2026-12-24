@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 
 from hsm_databricks_udf import dek_manager
+from hsm_databricks_udf.svc_client import UnwrapResult
 
 TOKEN_KEY_ID = uuid.UUID("6f1c0000-0000-4000-8000-000000000001")
 SURROGATE_KEY_ID = uuid.UUID("6f1c0000-0000-4000-8000-000000000003")
@@ -51,6 +52,10 @@ class FakeHsm:
         if k is None:
             raise RuntimeError("dek/unwrap failed: no decrypt grant on edek_id")
         return k
+
+    def key_info(self, edek_id, key_use):
+        self.unwrap_dek(edek_id)  # fails like hsm-core without the key
+        return UnwrapResult(edek_id=str(edek_id), wrapped_dek_b64="", owner_app_id=OWNER, key_use=key_use)
 
     def decrypt_to_string(self, token: str) -> str:
         t = dek_manager.unpack_token(token)

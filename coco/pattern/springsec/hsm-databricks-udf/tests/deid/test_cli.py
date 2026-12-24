@@ -103,3 +103,8 @@ def test_a_dry_run_and_a_failed_run_through_the_cli(spark, table, tmp_path, caps
     assert json.loads(capsys.readouterr().out)["review"]["sample_rows"] == 2
     assert cli.run(base[:4] + ["--source-table", "no_such_table"]) == 1
     assert "hsm-deid failed: " in capsys.readouterr().err
+
+
+def test_init_key_expects_the_use_its_name_says():
+    assert cli.key_use_of("deid-giftcard-zen-tok") == "token"
+    assert cli.key_use_of("deid-giftcard-surrogate") == "surrogate"

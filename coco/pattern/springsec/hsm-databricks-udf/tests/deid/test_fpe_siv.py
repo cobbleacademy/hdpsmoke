@@ -12,11 +12,11 @@ import pytest
 
 from hsm_databricks_udf.deid import fpe_siv, keys, methods
 from hsm_databricks_udf.deid.errors import DeidError
-from hsm_databricks_udf.deid.job import resolve_token_key
+from hsm_databricks_udf.deid.job import check_pinned_key, resolve_token_key
 from hsm_databricks_udf.deid.methods import FieldOptions, FpeTransform, SivTransform
 from hsm_databricks_udf.deid.profile import DeidProfile
 from hsm_databricks_udf.deid.validator import problems as profile_problems
-from hsm_databricks_udf.svc_client import IssueResult
+from hsm_databricks_udf.svc_client import IssueResult, UnwrapResult
 
 VECTORS = json.loads((Path(__file__).resolve().parents[3] / "java" / "hsm-crypto-client" / "src" / "test"
                       / "resources" / "deid-test-vectors.json").read_text(encoding="utf-8"))
@@ -150,3 +150,25 @@ def test_token_key_name_resolves_only_for_none_or_calendar():
         resolve_token_key(p, _Hsm("age"), "r")
     with pytest.raises(RuntimeError, match="pin token-key-edek-id instead"):
         resolve_token_key(p, _Hsm(None), "r")
+
+
+class _PinnedHsm:
+    def __init__(self, **fields):
+        self.fields, self.asked = fields, None
+
+    def key_info(self, edek_id, key_use):
+        self.asked = (edek_id, key_use)
+        return UnwrapResult(edek_id=str(edek_id), wrapped_dek_b64="", owner_app_id="o", **self.fields)
+
+
+@pytest.mark.parametrize("fields,event", [
+    ({"key_use": "token", "rotation_policy": "age"}, None),  # a pinned key survives rotation by age
+    ({"key_use": "token", "expiry_mode": "shred", "grace_days": 14}, "deid_pinned_key_expires"),
+    ({}, "deid_pinned_key_not_checked"),
+])
+def test_pinned_key_check(caplog, fields, event):
+    hsm, key = _PinnedHsm(**fields), uuid.uuid4()
+    with caplog.at_level("INFO"):
+        check_pinned_key(hsm, key, "token", "run-1")
+    assert hsm.asked == (key, "token")
+    assert [r.message.split()[0] for r in caplog.records] == ([event] if event else [])
