@@ -13,6 +13,9 @@ import java.util.UUID;
  * profile ({@code token-key-edek-id}) or the job config
  * ({@code client.deid.surrogate.key-edek-id}).
  *
+ * <p>The name must first be registered with that {@code key_use} (POST
+ * /admin/kek-registry); see {@link #keyUse}.
+ *
  * <p>Needs the {@code dek_issue} scope. The wrapped DEK in the response is discarded
  * unread: only the id is printed. If the name already has a current DEK owned by this
  * app, hsm-core returns that one and this says so.
@@ -30,6 +33,15 @@ public final class DeidInitKeyCommand {
         this.svc = svc;
     }
 
+    /**
+     * The key_use the name says it has: surrogate for {@code …-surrogate}, else token. It's
+     * only what this command expects; the name's kek_registry row decides, and hsm-core
+     * refuses a name that isn't registered with it.
+     */
+    static String keyUse(String name) {
+        return name.endsWith("-surrogate") ? "surrogate" : "token";
+    }
+
     /** What was issued. */
     public record Issued(String name, UUID edekId, String ownerAppId, boolean reused) {
     }
@@ -42,7 +54,7 @@ public final class DeidInitKeyCommand {
             throw new IllegalArgumentException("DEK name '" + name + "' should look like deid-<app>-<vendor>-tok or "
                     + "deid-<app>-surrogate (lower case, digits and hyphens)");
         }
-        List<SvcClient.IssueResult> results = svc.issue(List.of(new SvcClient.IssueItem("deid-init-key", null, name)));
+        List<SvcClient.IssueResult> results = svc.issue(List.of(new SvcClient.IssueItem("deid-init-key", null, name, keyUse(name))));
         SvcClient.IssueResult r = results.get(0);
         if (!"success".equals(r.status())) {
             throw new IllegalStateException("dek/issue failed for '" + name + "': " + r.detail());

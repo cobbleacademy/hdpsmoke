@@ -103,6 +103,14 @@ public final class DeidJob {
             throw new UnsupportedOperationException("this Hsm can't resolve token-key-dek-name");
         }
 
+        /**
+         * Checks that a pinned key can be used as {@code keyUse} (token or surrogate): throws
+         * when it can't or is retired. Null when this Hsm has nothing to say about it.
+         */
+        default HsmCryptoClient.KeyInfo keyInfo(UUID edekId, String keyUse) {
+            return null;
+        }
+
         /** A whole file in the HSM encrypted file format, decrypted. */
         byte[] decryptFile(InputStream in);
 
@@ -124,7 +132,12 @@ public final class DeidJob {
 
                 @Override
                 public HsmCryptoClient.NamedDek currentNamedDek(String dekName) {
-                    return client.currentNamedDek(dekName);
+                    return client.currentNamedDek(dekName, "token");
+                }
+
+                @Override
+                public HsmCryptoClient.KeyInfo keyInfo(UUID edekId, String keyUse) {
+                    return client.keyInfo(edekId, keyUse);
                 }
 
                 @Override
@@ -165,6 +178,27 @@ public final class DeidJob {
         log.info("deid_token_key run_id={} dek_name={} edek_id={} rotation_policy={} valid_until={}", runId, name,
                 dek.edekId(), dek.rotationPolicy(), dek.validUntil());
         return profile.withTokenKeyEdekId(dek.edekId());
+    }
+
+    /**
+     * Before anything is read: a pinned key ({@code token-key-edek-id} or the surrogate key)
+     * must be of the right use and still usable, or the run stops here. A key whose name
+     * has an {@code expiry_mode} works today but will be retired some day, and then later
+     * runs fail and fpe/siv output can't be reversed; that's only a warning.
+     */
+    static void checkPinnedKey(Hsm hsm, UUID edekId, String keyUse, String runId) {
+        HsmCryptoClient.KeyInfo info = hsm.keyInfo(edekId, keyUse);
+        if (info == null) {
+            return;
+        }
+        if (info.keyUse() == null) {
+            log.info("deid_pinned_key_not_checked run_id={} edek_id={} key_use={} (hsm-core is older than V17)",
+                    runId, edekId, keyUse);
+        } else if (info.expiryMode() != null) {
+            log.warn("deid_pinned_key_expires run_id={} edek_id={} dek_name={} key_use={} expiry_mode={} grace_days={} "
+                            + "valid_until={} (once it's rotated and the grace period ends, runs with this key fail)",
+                    runId, edekId, info.dekName(), info.keyUse(), info.expiryMode(), info.graceDays(), info.validUntil());
+        }
     }
 
     /** What a run produced. In a dry run the files are named but not written. */
@@ -251,6 +285,8 @@ public final class DeidJob {
             }
             if (profile.tokenKeyDekName() != null && profile.usesTokenKey()) {
                 profile = resolveTokenKey(profile, hsm, runId);
+            } else if (profile.usesTokenKey() && profile.tokenKeyEdekId() != null) {
+                checkPinnedKey(hsm, profile.tokenKeyEdekId(), "token", runId);
             }
             boolean jdbcSource = config.source().type() == ClientProperties.Deid.Source.Type.JDBC;
             if (jdbcSource || DeidPipeline.needsSurrogateTable(profile)) {
@@ -278,6 +314,7 @@ public final class DeidJob {
             }
             if (DeidPipeline.needsSurrogateTable(profile)) {
                 surrogateKeyEdekId = surrogateKeyEdekId();
+                checkPinnedKey(hsm, surrogateKeyEdekId, "surrogate", runId);
                 ClientProperties.Deid.Surrogate s = config.surrogate();
                 JdbcSurrogateStore jdbcStore = new JdbcSurrogateStore(new JdbcTemplate(dataSource),
                         DbDialect.resolve(db.source().jdbcUrl(), db.source().dialect()), s.schema(), s.table(), clock);
