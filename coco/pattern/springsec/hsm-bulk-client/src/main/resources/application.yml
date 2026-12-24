@@ -170,7 +170,8 @@ client:
   # and client.db.row-batch-size above (the page size for both sources); the surrogate
   # table is in client.db.source's database too.
   # Command line: --dry-run [--sample 100] validates, transforms a sample and writes
-  # nothing. --deid.init-key --name <dek-name> issues a key and prints its edek_id.
+  # nothing. --deid.init-key --name <dek-name> issues a key and prints its edek_id;
+  # the name must be registered with key_use token or surrogate first.
   deid:
     profile: ${DEID_PROFILE:}                     # e.g. /config/deid-profiles/zen-reporting.yml
     source:
