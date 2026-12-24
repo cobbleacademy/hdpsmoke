@@ -33,23 +33,27 @@ public record EdekRow(
         String currentDekName,
         OffsetDateTime validFrom,
         OffsetDateTime validUntil,
-        OffsetDateTime reactivatedUntil) {
+        OffsetDateTime reactivatedUntil,
+        String keyUse) {
 
-    /** A row without V16's lifecycle columns (no calendar window, not reactivated). */
+    /** A data key without V16's lifecycle columns (no calendar window, not reactivated). */
     public EdekRow(UUID edekId, String appId, String edekBlob, String kekVersion, String kekName,
                    String previousKekName, String previousKekVersion, String previousEdekBlob, String algorithm,
                    String encoding, String dataClassification, String rotationStatus, OffsetDateTime createdAt,
                    OffsetDateTime rotatedAt, String fingerprint, String dekName, String currentDekName) {
         this(edekId, appId, edekBlob, kekVersion, kekName, previousKekName, previousKekVersion, previousEdekBlob,
                 algorithm, encoding, dataClassification, rotationStatus, createdAt, rotatedAt, fingerprint, dekName,
-                currentDekName, null, null, null);
+                currentDekName, null, null, null, DATA);
     }
+
+    /** key_use of an ordinary encryption key, and of every row from before V17. */
+    public static final String DATA = "data";
 
     /** The column list, in this record's order, for SELECTs from {@code edek_records}. */
     public static final String COLUMNS = "edek_id, app_id, edek_blob, kek_version, kek_name, previous_kek_name, "
             + "previous_kek_version, previous_edek_blob, algorithm, encoding, data_classification, rotation_status, "
             + "created_at, rotated_at, fingerprint, dek_name, current_dek_name, valid_from, valid_until, "
-            + "reactivated_until";
+            + "reactivated_until, key_use";
 
     public static EdekRow read(ResultSet rs) throws SQLException {
         return new EdekRow(
@@ -72,7 +76,8 @@ public record EdekRow(
                 rs.getString("current_dek_name"),
                 rs.getObject("valid_from", OffsetDateTime.class),
                 rs.getObject("valid_until", OffsetDateTime.class),
-                rs.getObject("reactivated_until", OffsetDateTime.class));
+                rs.getObject("reactivated_until", OffsetDateTime.class),
+                rs.getString("key_use"));
     }
 
     /** The KEK this row was wrapped with: its kek_name, or the source's legacy default when that is NULL. */
@@ -105,6 +110,10 @@ public record EdekRow(
             for (OffsetDateTime t : new OffsetDateTime[]{validFrom, validUntil, reactivatedUntil}) {
                 hash(md, t == null ? null : t.toInstant());
             }
+        }
+        // The same for V17's key_use, which is data on every row from before it.
+        if (!DATA.equals(keyUse)) {
+            hash(md, keyUse);
         }
         return HexFormat.of().formatHex(md.digest());
     }

@@ -35,7 +35,7 @@ public final class BreakGlassStore {
                              OffsetDateTime rotatedAt, OffsetDateTime validFrom, OffsetDateTime validUntil,
                              OffsetDateTime retiredAt, String expiryMode, String status, String escrowKekName,
                              String escrowKekVersion, String escrowBlob, OffsetDateTime escrowUntil,
-                             OffsetDateTime destroyedAt) {
+                             OffsetDateTime destroyedAt, String keyUse) {
     }
 
     public record Event(UUID eventId, String operator, String reason, String ticket, OffsetDateTime reactivatedAt,
@@ -55,7 +55,7 @@ public final class BreakGlassStore {
         try (PreparedStatement ps = db.prepareStatement("SELECT edek_id, app_id, dek_name, kek_name, kek_version, "
                 + "algorithm, encoding, data_classification, created_at, rotated_at, valid_from, valid_until, "
                 + "retired_at, expiry_mode, status, escrow_kek_name, escrow_kek_version, escrow_blob, escrow_until, "
-                + "destroyed_at FROM " + history + " WHERE edek_id = ?" + lock)) {
+                + "destroyed_at, key_use FROM " + history + " WHERE edek_id = ?" + lock)) {
             ps.setObject(1, edekId);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
@@ -64,7 +64,7 @@ public final class BreakGlassStore {
                 return Optional.of(new HistoryRow(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3),
                         rs.getString(4), rs.getString(5), rs.getString(6), rs.getString(7), rs.getString(8),
                         ts(rs, 9), ts(rs, 10), ts(rs, 11), ts(rs, 12), ts(rs, 13), rs.getString(14), rs.getString(15),
-                        rs.getString(16), rs.getString(17), rs.getString(18), ts(rs, 19), ts(rs, 20)));
+                        rs.getString(16), rs.getString(17), rs.getString(18), ts(rs, 19), ts(rs, 20), rs.getString(21)));
             }
         }
     }
@@ -84,8 +84,8 @@ public final class BreakGlassStore {
                                   OffsetDateTime until) throws SQLException {
         try (PreparedStatement ps = db.prepareStatement("INSERT INTO " + hot + " (edek_id, app_id, edek_blob, "
                 + "kek_version, kek_name, algorithm, encoding, data_classification, rotation_status, created_at, "
-                + "rotated_at, fingerprint, dek_name, current_dek_name, valid_from, valid_until, reactivated_until) "
-                + "VALUES (?,?,?,?,?,?,?,?,'rotated',?,?,NULL,?,NULL,?,?,?)")) {
+                + "rotated_at, fingerprint, dek_name, current_dek_name, valid_from, valid_until, reactivated_until, key_use) "
+                + "VALUES (?,?,?,?,?,?,?,?,'rotated',?,?,NULL,?,NULL,?,?,?,?)")) {
             int i = 1;
             ps.setObject(i++, h.edekId());
             ps.setString(i++, h.appId());
@@ -100,7 +100,8 @@ public final class BreakGlassStore {
             ps.setString(i++, h.dekName());
             ps.setObject(i++, h.validFrom());
             ps.setObject(i++, h.validUntil());
-            ps.setObject(i, until);
+            ps.setObject(i++, until);
+            ps.setString(i, h.keyUse());
             ps.executeUpdate();
         }
     }
