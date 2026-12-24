@@ -303,6 +303,14 @@ config:
   # java/docs/ADMIN_OPERATIONS.md "Only registered dek_names".
   dekNameRegistrationMode: "enforce"
 
+  # One use per DEK (KeyUseService; needs V17): a name registered with key_use token or
+  # surrogate can't be used by /encrypt, nor a data key as a de-identification key.
+  # /decrypt is never checked; every DEK from before V17 is a data key.
+  #   off     no check
+  #   warn    log key_use_mismatch + audit, allow
+  #   enforce refuse with 422 (code default and this chart)
+  keyUseMode: "enforce"
+
   # What Flyway does at startup (FLYWAY_MODE):
   #   off      apply and check nothing; the DBAs apply the db/migration SQL (this chart)
   #   validate apply nothing; fail startup if the Flyway history doesn't match the
