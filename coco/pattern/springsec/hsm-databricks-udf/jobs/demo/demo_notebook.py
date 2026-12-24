@@ -100,6 +100,7 @@ show("demo_b")
 
 # MAGIC %md ## C. Safe harbor: surrogate
 # MAGIC The first cell creates the surrogate-table key, or reuses it, and prints its `edek_id`.
+# MAGIC Its name must be registered with `key_use` `surrogate` first (README.md).
 
 # COMMAND ----------
 

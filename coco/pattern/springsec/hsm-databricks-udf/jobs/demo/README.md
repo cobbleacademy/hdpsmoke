@@ -72,20 +72,26 @@ databricks workspace import "/Users/<you>/deid_demo" --file jobs/demo/demo_noteb
 | C | B, plus the surrogate table and its role (section 5) | `surrogate` |
 | Sample profiles | C, plus the encrypted copy below | The four vendor profiles in `java/hsm-bulk-client/config-examples/deid-profiles/` |
 
-**Before step B,** register the token key's name. It must not rotate by age, or the
+**Before step B,** register the token key's name with `key_use` `token`. It must not rotate by age, or the
 run is refused. `rotation_policy: none` keeps one key; `calendar` with
 `"rotation_period": "P3M", "strict": true` gives a new one each quarter:
 
 ```bash
 curl -X POST "$BASE/admin/kek-registry" -H "Authorization: Bearer $OPS_ADMIN_TOKEN" -H "X-App-ID: ops-admin" \
   -H "Content-Type: application/json" \
-  -d '{"app_id":"giftcard-deid-databricks","dek_name":"deid-demo-tok","kek_name":"<kek_name>","rotation_policy":"none"}'
+  -d '{"app_id":"giftcard-deid-databricks","dek_name":"deid-demo-tok","kek_name":"<kek_name>","key_use":"token","rotation_policy":"none"}'
 ```
 
 `$BASE` is hsm-core's address ending in `/api/sensec/hsm/v1`. The job's `app_id` needs
-`dek_issue` and `dek_unwrap`. Where only registered names may create a key
-(`DEK_NAME_REGISTRATION_MODE=enforce`), register `deid-demo-surrogate` the same way
-before step C.
+`dek_issue` and `dek_unwrap`.
+
+**Before step C,** register the surrogate table's key name:
+
+```bash
+curl -X POST "$BASE/admin/kek-registry" -H "Authorization: Bearer $OPS_ADMIN_TOKEN" -H "X-App-ID: ops-admin" \
+  -H "Content-Type: application/json" \
+  -d '{"app_id":"giftcard-deid-databricks","dek_name":"deid-demo-surrogate","kek_name":"<kek_name>","key_use":"surrogate"}'
+```
 
 ### Run a profile as a job
 

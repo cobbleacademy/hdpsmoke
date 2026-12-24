@@ -3,7 +3,7 @@
 id: demo-b-token-key
 version: 1
 hipaa-basis: minimum-necessary             # safe-harbor allows none of these on an identifier
-# One DEK for the whole file. Register the name with rotation_policy none or calendar,
+# One DEK for the whole file. Register the name with key_use token and rotation_policy none or calendar,
 # or pin one DEK instead:  token-key-edek-id: <edek_id printed by --init-key>
 token-key-dek-name: deid-demo-tok
 fields:
