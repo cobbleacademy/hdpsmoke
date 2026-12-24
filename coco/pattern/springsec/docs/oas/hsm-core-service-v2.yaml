@@ -1393,6 +1393,10 @@ components:
         edekId:
           type: string
           format: uuid
+        keyUse:
+          type: string
+          maxLength: 16
+          minLength: 0
       required:
       - edekId
       - key
@@ -1426,6 +1430,28 @@ components:
           type: string
         detail:
           type: string
+        errorCode:
+          type: string
+        keyUse:
+          type: string
+        algorithm:
+          type: string
+        dataClassification:
+          type: string
+        kekVersion:
+          type: string
+        dekName:
+          type: string
+        rotationPolicy:
+          type: string
+        validUntil:
+          type: string
+          format: date-time
+        expiryMode:
+          type: string
+        graceDays:
+          type: integer
+          format: int32
     DekIssueItem:
       properties:
         key:
@@ -1437,6 +1463,10 @@ components:
         name:
           type: string
           maxLength: 256
+          minLength: 0
+        keyUse:
+          type: string
+          maxLength: 16
           minLength: 0
       required:
       - key
@@ -1472,11 +1502,26 @@ components:
           type: string
         reused:
           type: boolean
+        errorCode:
+          type: string
+        keyUse:
+          type: string
+        algorithm:
+          type: string
+        dataClassification:
+          type: string
+        kekVersion:
+          type: string
         rotationPolicy:
           type: string
         validUntil:
           type: string
           format: date-time
+        expiryMode:
+          type: string
+        graceDays:
+          type: integer
+          format: int32
     BatchDecryptItem:
       properties:
         key:
@@ -1656,6 +1701,8 @@ components:
         expiryEffectiveAt:
           type: string
           format: date-time
+        keyUse:
+          type: string
     KekRegistryEntryRequest:
       properties:
         appId:
@@ -1681,6 +1728,8 @@ components:
         escrowRetentionDays:
           type: integer
           format: int32
+        keyUse:
+          type: string
       required:
       - appId
     GrantRequest:
@@ -1901,6 +1950,8 @@ components:
         escrowUntil:
           type: string
           format: date-time
+        keyUse:
+          type: string
     DekGrantListResponse:
       properties:
         grants:
