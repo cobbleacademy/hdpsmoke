@@ -84,7 +84,7 @@ public class ClassificationGovernanceService {
             auditLogger.log("classification_check",
                     "app_id", appId, "dek_name", dekName, "data_classification", dataClassification,
                     "context", context, "status", "denied");
-            throw new ApiException(HttpStatus.FORBIDDEN,
+            throw new ApiException(HttpStatus.FORBIDDEN, "classification_not_approved",
                     "app '" + appId + "' is not approved to use data_classification '" + dataClassification + "'");
         }
 

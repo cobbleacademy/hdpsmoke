@@ -3,6 +3,7 @@ package com.hsm.core.service;
 import com.hsm.core.config.HsmProperties;
 import com.hsm.core.model.EdekRecord;
 import com.hsm.core.model.KekRegistryEntry;
+import com.hsm.core.model.KeyUse;
 import com.hsm.core.model.RotationStatus;
 import com.hsm.core.repository.EdekRecordRepository;
 import com.hsm.core.repository.KekRegistryEntryRepository;
@@ -128,6 +129,13 @@ public class KekRegistryService {
     @Transactional
     public KekRegistryEntry addOrUpdateEntry(String appId, String dekName, String dataClassification, String kekName,
                                              DekPolicyInput policy) {
+        return addOrUpdateEntry(appId, dekName, dataClassification, kekName, policy, null);
+    }
+
+    /** {@code keyUse} (V17): data, token or surrogate; null keeps the row's current one. */
+    @Transactional
+    public KekRegistryEntry addOrUpdateEntry(String appId, String dekName, String dataClassification, String kekName,
+                                             DekPolicyInput policy, String keyUse) {
         if (kekName == null || kekName.isBlank()) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "kek_name is required");
         }
@@ -149,6 +157,13 @@ public class KekRegistryService {
                     "rotation and expiry settings apply to a dek_name row only (dek_name set, data_classification empty)");
         }
 
+        boolean hasKeyUse = keyUse != null && !keyUse.isBlank();
+        KeyUse requestedUse = hasKeyUse ? KeyUseService.parseRequested(keyUse) : null;
+        if (hasKeyUse && !tier1) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT,
+                    "key_use applies to a dek_name row only (dek_name set, data_classification empty)");
+        }
+
         KekRegistryEntry.Key key = new KekRegistryEntry.Key(appId, normalizedDekName, normalizedClassification);
         KekRegistryEntry existing = repository.findById(key).orElse(null);
         KekRegistryEntry entry = existing != null ? existing
@@ -156,10 +171,34 @@ public class KekRegistryService {
         if (existing != null) {
             existing.setKekName(kekName);
         }
+        if (tier1) {
+            applyKeyUse(entry, existing != null, requestedUse);
+        }
         if (!input.isEmpty()) {
             applyPolicy(entry, existing != null, input);
         }
         return repository.save(entry);
+    }
+
+    /**
+     * A name's use is fixed by its first DEK: the same key must never do two jobs. A row
+     * added for a name that already has a DEK takes that DEK's use.
+     */
+    private void applyKeyUse(KekRegistryEntry entry, boolean existed, KeyUse requested) {
+        KeyUse ofDek = edekRecordRepository.findByCurrentDekName(entry.getDekName())
+                .filter(r -> r.getAppId().equals(entry.getAppId()))
+                .map(EdekRecord::getKeyUse).orElse(null);
+        if (requested == null) {
+            if (!existed && ofDek != null) {
+                entry.setKeyUse(ofDek);
+            }
+            return;
+        }
+        if (ofDek != null && ofDek != requested) {
+            throw new ApiException(HttpStatus.CONFLICT, "dek_name '" + entry.getDekName() + "' already has a DEK with key_use '"
+                    + ofDek.wire() + "'; register a new dek_name for key_use '" + requested.wire() + "'");
+        }
+        entry.setKeyUse(requested);
     }
 
     /**

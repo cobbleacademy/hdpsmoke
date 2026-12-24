@@ -10,6 +10,7 @@ import com.hsm.core.dto.DekIssueRequest;
 import com.hsm.core.dto.DekIssueResponse;
 import com.hsm.core.dto.DekIssueResultItem;
 import com.hsm.core.model.EdekRecord;
+import com.hsm.core.model.KeyUse;
 import com.hsm.core.repository.EdekRecordRepository;
 import com.hsm.core.web.ApiException;
 import com.hsm.crypto.DekManager;
@@ -53,13 +54,15 @@ public class DekIssueService {
     private final DekNameRegistrationService dekNameRegistration;
     private final RotationService rotationService;
     private final DekPolicyService dekPolicyService;
+    private final KeyUseService keyUseService;
 
     public DekIssueService(KekClient kekClient, KekRegistryService kekRegistryService,
                             EdekRecordRepository edekRecordRepository, AppRegistryService appRegistry,
                             AuditLogger auditLogger, HsmProperties properties,
                             ClassificationGovernanceService classificationGovernance,
                             DekNameRegistrationService dekNameRegistration,
-                            RotationService rotationService, DekPolicyService dekPolicyService) {
+                            RotationService rotationService, DekPolicyService dekPolicyService,
+                            KeyUseService keyUseService) {
         this.kekClient = kekClient;
         this.kekRegistryService = kekRegistryService;
         this.edekRecordRepository = edekRecordRepository;
@@ -70,6 +73,7 @@ public class DekIssueService {
         this.dekNameRegistration = dekNameRegistration;
         this.rotationService = rotationService;
         this.dekPolicyService = dekPolicyService;
+        this.keyUseService = keyUseService;
     }
 
     public DekIssueResponse issue(DekIssueRequest request, String appId, String callerSub, String callerIp) {
@@ -98,11 +102,11 @@ public class DekIssueService {
                 results.add(issueOne(item, appId, callerPublicKey));
                 successCount++;
             } catch (ApiException e) {
-                results.add(DekIssueResultItem.error(item.key(), e.getMessage()));
+                results.add(DekIssueResultItem.error(item.key(), e.getCode() == null ? "request_refused" : e.getCode(), e.getMessage()));
                 failureCount++;
             } catch (RuntimeException e) {
                 log.error("dek_issue_item_unexpected_error app_id={} key={} error={}", appId, item.key(), e.getMessage(), e);
-                results.add(DekIssueResultItem.error(item.key(), "Internal error processing this item"));
+                results.add(DekIssueResultItem.error(item.key(), "internal_error", "Internal error processing this item"));
                 failureCount++;
             }
         }
@@ -126,6 +130,7 @@ public class DekIssueService {
      */
     private DekIssueResultItem issueOne(DekIssueItem item, String appId, PublicKey callerPublicKey) {
         String name = item.name();
+        KeyUse wantedUse = KeyUseService.parseRequested(item.keyUse());
         boolean named = name != null && !name.isBlank();
 
         if (named) {
@@ -137,10 +142,11 @@ public class DekIssueService {
                 // /dek/issue path (hsm-spark-adapter, hsm-bulk-client).
                 boolean crossApp = !record.getAppId().equals(appId);
                 if (crossApp && !appRegistry.isGranted(appId, record.getAppId(), "encrypt", name)) {
-                    throw new ApiException(HttpStatus.FORBIDDEN,
+                    throw new ApiException(HttpStatus.FORBIDDEN, "grant_required",
                             "dek_name '" + name + "' is owned by app '" + record.getAppId()
                                     + "' -- request an encrypt grant before reusing it");
                 }
+                keyUseService.check(record.getKeyUse(), wantedUse, appId, "dek_name '" + name + "'", "dek_issue");
                 checkClassificationMatch(name, record.getDataClassification(), item.dataClassification());
                 if (crossApp) {
                     // See EncryptionService.resolveDek's identical check for the full
@@ -165,8 +171,8 @@ public class DekIssueService {
                 try {
                     byte[] wrappedForTransport = TransportWrapper.wrap(dek, callerPublicKey);
                     return DekIssueResultItem.success(item.key(), record.getEdekId(),
-                            Base64.getEncoder().encodeToString(wrappedForTransport), record.getAppId(), true)
-                            .withPolicy(dekPolicyService.policyFor(record.getAppId(), name).rotation().wire(), record.getValidUntil());
+                            Base64.getEncoder().encodeToString(wrappedForTransport), record.getAppId(), true,
+                            dekPolicyService.details(record));
                 } finally {
                     DekManager.zeroDek(dek);
                 }
@@ -175,6 +181,8 @@ public class DekIssueService {
 
         classificationGovernance.checkFirstMintClassification(appId, name, item.dataClassification());
         dekNameRegistration.checkRegistered(appId, name);
+        KeyUse keyUse = keyUseService.registered(appId, name);
+        keyUseService.check(keyUse, wantedUse, appId, named ? "dek_name '" + name + "'" : "a DEK without a name", "dek_issue");
         byte[] dek = DekManager.generateDek();
         UUID edekId = UUID.randomUUID();
         try {
@@ -182,16 +190,15 @@ public class DekIssueService {
             KekClient.WrapResult wrapResult = kekClient.wrapDek(dek, kekName);
             EdekRecord record = new EdekRecord(
                     edekId, appId, Base64.getEncoder().encodeToString(wrapResult.edekBytes()), wrapResult.kekVersion(), kekName,
-                    DekManager.ALGORITHM, "utf8", item.dataClassification(), null, name);
+                    keyUse.algorithm(), "utf8", item.dataClassification(), null, name, keyUse);
             if (named) {
                 dekPolicyService.stampWindow(record, java.time.OffsetDateTime.now());
             }
             edekRecordRepository.save(record);
 
             byte[] wrappedForTransport = TransportWrapper.wrap(dek, callerPublicKey);
-            DekIssueResultItem result = DekIssueResultItem.success(
-                    item.key(), edekId, Base64.getEncoder().encodeToString(wrappedForTransport), appId, false);
-            return named ? result.withPolicy(dekPolicyService.policyFor(appId, name).rotation().wire(), record.getValidUntil()) : result;
+            return DekIssueResultItem.success(item.key(), edekId, Base64.getEncoder().encodeToString(wrappedForTransport),
+                    appId, false, dekPolicyService.details(record));
         } finally {
             DekManager.zeroDek(dek);
         }
@@ -202,7 +209,7 @@ public class DekIssueService {
         if (existingClassification != null && !existingClassification.isBlank()
                 && requestedClassification != null && !requestedClassification.isBlank()
                 && !existingClassification.equals(requestedClassification)) {
-            throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT,
+            throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "classification_mismatch",
                     "name '" + name + "' is already bound to data_classification '" + existingClassification
                             + "' -- got '" + requestedClassification + "'");
         }
@@ -217,8 +224,8 @@ public class DekIssueService {
         }
         if (pem == null) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT,
-                    "App '" + appId + "' has no public_key_pem registered -- provision one before calling /dek/issue "
-                            + "(this PoC round has no admin endpoint for this; see BULK_OPERATIONS.md Phase 3)");
+                    "App '" + appId + "' has no public_key_pem registered -- ask an operator to register one with POST /admin/apps/keys "
+                            + "before calling /dek/issue");
         }
         return TransportWrapper.parsePublicKeyPem(pem);
     }

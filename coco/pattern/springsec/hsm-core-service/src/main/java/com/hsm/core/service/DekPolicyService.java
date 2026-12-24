@@ -1,6 +1,7 @@
 package com.hsm.core.service;
 
 import com.hsm.core.config.HsmProperties;
+import com.hsm.core.dto.DekDetails;
 import com.hsm.core.model.EdekRecord;
 import com.hsm.core.model.KekRegistryEntry;
 import com.hsm.core.repository.KekRegistryEntryRepository;
@@ -49,6 +50,16 @@ public class DekPolicyService {
         if (window != null) {
             record.setWindow(window.from(), window.until());
         }
+    }
+
+    /** The full-detail fields of a /dek/issue or /dek/unwrap item for this DEK. */
+    public DekDetails details(EdekRecord r) {
+        boolean named = r.getDekName() != null && !r.getDekName().isBlank();
+        DekPolicy policy = named ? policyFor(r.getAppId(), r.getDekName()) : null;
+        boolean expires = policy != null && policy.expiry() != null && !DekAvailabilityGuard.exemptFromExpiry(r, policy);
+        return new DekDetails(r.getKeyUse().wire(), r.getAlgorithm(), r.getDataClassification(), r.getKekVersion(),
+                r.getDekName(), named ? policy.rotation().wire() : null, r.getValidUntil(),
+                expires ? policy.expiry().wire() : null, expires ? policy.graceDays() : null);
     }
 
     public int defaultGraceDays() {

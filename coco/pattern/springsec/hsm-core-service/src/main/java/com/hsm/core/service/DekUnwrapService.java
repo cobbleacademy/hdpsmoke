@@ -50,11 +50,16 @@ public class DekUnwrapService {
     private final HsmProperties properties;
 
     private final DekAvailabilityGuard availabilityGuard;
+    private final KeyUseService keyUseService;
+    private final DekPolicyService dekPolicyService;
 
     public DekUnwrapService(KekClient kekClient, KekRegistryService kekRegistryService,
                              EdekRecordRepository edekRecordRepository, AppRegistryService appRegistry,
-                             AuditLogger auditLogger, HsmProperties properties, DekAvailabilityGuard availabilityGuard) {
+                             AuditLogger auditLogger, HsmProperties properties, DekAvailabilityGuard availabilityGuard,
+                             KeyUseService keyUseService, DekPolicyService dekPolicyService) {
         this.availabilityGuard = availabilityGuard;
+        this.keyUseService = keyUseService;
+        this.dekPolicyService = dekPolicyService;
         this.kekClient = kekClient;
         this.kekRegistryService = kekRegistryService;
         this.edekRecordRepository = edekRecordRepository;
@@ -65,6 +70,12 @@ public class DekUnwrapService {
 
     public DekUnwrapResponse unwrap(DekUnwrapRequest request, String appId, String callerSub,
                                      List<String> callerScopes, String callerIp) {
+        return unwrap(request, appId, callerSub, callerScopes, callerIp, false);
+    }
+
+    /** {@code fullDetail}: also look up each DEK's use, policy and expiry (one more query per named DEK). */
+    public DekUnwrapResponse unwrap(DekUnwrapRequest request, String appId, String callerSub,
+                                     List<String> callerScopes, String callerIp, boolean fullDetail) {
         List<DekUnwrapItem> items = request.items();
 
         int maxItems = properties.service().dekBatchMaxItems();
@@ -87,18 +98,18 @@ public class DekUnwrapService {
         int failureCount = 0;
         for (DekUnwrapItem item : items) {
             try {
-                results.add(unwrapOne(item, appId, callerScopes, callerPublicKey));
+                results.add(unwrapOne(item, appId, callerScopes, callerPublicKey, fullDetail));
                 successCount++;
             } catch (KeyGoneException e) {
                 // V16: the item's detail starts with key_retired / key_destroyed.
-                results.add(DekUnwrapResultItem.error(item.key(), e.getError() + ": " + e.getMessage()));
+                results.add(DekUnwrapResultItem.error(item.key(), e.getCode(), e.getError() + ": " + e.getMessage()));
                 failureCount++;
             } catch (ApiException e) {
-                results.add(DekUnwrapResultItem.error(item.key(), e.getMessage()));
+                results.add(DekUnwrapResultItem.error(item.key(), e.getCode() == null ? "request_refused" : e.getCode(), e.getMessage()));
                 failureCount++;
             } catch (RuntimeException e) {
                 log.error("dek_unwrap_item_unexpected_error app_id={} key={} error={}", appId, item.key(), e.getMessage(), e);
-                results.add(DekUnwrapResultItem.error(item.key(), "Internal error processing this item"));
+                results.add(DekUnwrapResultItem.error(item.key(), "internal_error", "Internal error processing this item"));
                 failureCount++;
             }
         }
@@ -110,7 +121,8 @@ public class DekUnwrapService {
         return new DekUnwrapResponse(results);
     }
 
-    private DekUnwrapResultItem unwrapOne(DekUnwrapItem item, String appId, List<String> callerScopes, PublicKey callerPublicKey) {
+    private DekUnwrapResultItem unwrapOne(DekUnwrapItem item, String appId, List<String> callerScopes,
+                                          PublicKey callerPublicKey, boolean fullDetail) {
         Optional<EdekRecord> maybeRecord = edekRecordRepository.findById(item.edekId());
         if (maybeRecord.isEmpty()) {
             throw availabilityGuard.missing(item.edekId());   // 410 when retired (V16), else 404
@@ -121,7 +133,12 @@ public class DekUnwrapService {
         // Coarse or, since V14, fine-grained (record.getDekName(), not getCurrentDekName()
         // -- a grant still applies to historical/rotated data under that name).
         if (!callerScopes.contains("governance") && !appRegistry.isGranted(appId, ownerAppId, "decrypt", record.getDekName())) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "Access denied");
+            throw new ApiException(HttpStatus.FORBIDDEN, "access_denied", "Access denied");
+        }
+
+        if (item.keyUse() != null && !item.keyUse().isBlank()) {
+            keyUseService.check(record.getKeyUse(), KeyUseService.parseRequested(item.keyUse()), appId,
+                    "EDEK '" + item.edekId() + "'", "dek_unwrap");
         }
 
         String kekName = record.getKekName() == null ? kekRegistryService.getLegacyDefaultKekName() : record.getKekName();
@@ -130,7 +147,8 @@ public class DekUnwrapService {
         byte[] dek = kekClient.unwrapDek(edekBytes, kekName, record.getKekVersion());
         try {
             byte[] wrappedForTransport = TransportWrapper.wrap(dek, callerPublicKey);
-            return DekUnwrapResultItem.success(item.key(), item.edekId(), Base64.getEncoder().encodeToString(wrappedForTransport), ownerAppId);
+            return DekUnwrapResultItem.success(item.key(), item.edekId(), Base64.getEncoder().encodeToString(wrappedForTransport), ownerAppId,
+                    fullDetail ? dekPolicyService.details(record) : null);
         } finally {
             DekManager.zeroDek(dek);
         }
@@ -145,8 +163,8 @@ public class DekUnwrapService {
         }
         if (pem == null) {
             throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT,
-                    "App '" + appId + "' has no public_key_pem registered -- provision one before calling /dek/unwrap "
-                            + "(this PoC round has no admin endpoint for this; see BULK_OPERATIONS.md Phase 3)");
+                    "App '" + appId + "' has no public_key_pem registered -- ask an operator to register one with POST /admin/apps/keys "
+                            + "before calling /dek/unwrap");
         }
         return TransportWrapper.parsePublicKeyPem(pem);
     }

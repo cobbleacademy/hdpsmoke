@@ -548,7 +548,8 @@ public class RotationService {
             EdekRecord fresh = new EdekRecord(
                     UUID.randomUUID(), old.getAppId(), Base64.getEncoder().encodeToString(wrapResult.edekBytes()),
                     wrapResult.kekVersion(), kekName,
-                    old.getAlgorithm(), old.getEncoding(), old.getDataClassification(), null, old.getDekName());
+                    old.getAlgorithm(), old.getEncoding(), old.getDataClassification(), null, old.getDekName(),
+                    old.getKeyUse());
             dekPolicyService.stampWindow(fresh, OffsetDateTime.now());
 
             old.setRotationStatus(RotationStatus.ROTATED);

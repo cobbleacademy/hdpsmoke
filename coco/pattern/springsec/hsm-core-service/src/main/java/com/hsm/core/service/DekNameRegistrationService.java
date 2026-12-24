@@ -60,7 +60,7 @@ public class DekNameRegistrationService {
         if (mode == Mode.ENFORCE) {
             auditLogger.log("dek_name_registration_check", "app_id", appId, "dek_name", dekName, "held_by", heldBy,
                     "status", "denied");
-            throw new ApiException(HttpStatus.FORBIDDEN,
+            throw new ApiException(HttpStatus.FORBIDDEN, "dek_name_not_registered",
                     "dek_name '" + dekName + "' is not registered for app '" + appId + "' in kek_registry");
         }
         log.warn("dek_name_registration_shadow_mode app_id={} dek_name={} held_by={} (not registered; allowed in shadow mode)",

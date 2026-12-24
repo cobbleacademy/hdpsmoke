@@ -13,6 +13,7 @@ import com.hsm.core.dto.BatchEncryptResultItem;
 import com.hsm.core.dto.EncryptRequest;
 import com.hsm.core.dto.EncryptResponse;
 import com.hsm.core.model.EdekRecord;
+import com.hsm.core.model.KeyUse;
 import com.hsm.core.repository.EdekRecordRepository;
 import com.hsm.core.web.ApiException;
 import com.hsm.core.web.CorrelationId;
@@ -56,13 +57,15 @@ public class EncryptionService {
     private final DekNameRegistrationService dekNameRegistration;
     private final RotationService rotationService;
     private final DekPolicyService dekPolicyService;
+    private final KeyUseService keyUseService;
 
     public EncryptionService(KekClient kekClient, KekRegistryService kekRegistryService, EdekRecordRepository edekRecordRepository,
                               DekCache dekCache, PbacClient pbacClient, AuditLogger auditLogger, HsmProperties properties,
                               ExecutorService batchExecutor, AppRegistryService appRegistry,
                               ClassificationGovernanceService classificationGovernance,
                               DekNameRegistrationService dekNameRegistration,
-                              RotationService rotationService, DekPolicyService dekPolicyService) {
+                              RotationService rotationService, DekPolicyService dekPolicyService,
+                              KeyUseService keyUseService) {
         this.kekClient = kekClient;
         this.kekRegistryService = kekRegistryService;
         this.edekRecordRepository = edekRecordRepository;
@@ -76,6 +79,7 @@ public class EncryptionService {
         this.dekNameRegistration = dekNameRegistration;
         this.rotationService = rotationService;
         this.dekPolicyService = dekPolicyService;
+        this.keyUseService = keyUseService;
     }
 
     /**
@@ -90,7 +94,8 @@ public class EncryptionService {
      * it end-to-end: owner's grant check passes but tag verification fails; the writer's tag would have
      * matched but its grant check fails, since an encrypt grant doesn't imply a decrypt grant).
      */
-    private record ResolvedDek(UUID edekId, byte[] dek, String kekVersion, String kekName, String edekBlobB64, boolean reused, String ownerAppId) {
+    private record ResolvedDek(UUID edekId, byte[] dek, String kekVersion, String kekName, String edekBlobB64, boolean reused, String ownerAppId,
+                               KeyUse keyUse) {
     }
 
     public EncryptResponse encrypt(EncryptRequest request, String appId, String callerSub, String callerIp) {
@@ -145,7 +150,8 @@ public class EncryptionService {
             String fingerprint = named ? null : DekManager.makeFingerprint(result.iv(), result.tag());
             EdekRecord record = new EdekRecord(
                     edekId, appId, resolved.edekBlobB64(), resolved.kekVersion(), resolved.kekName(),
-                    DekManager.ALGORITHM, request.encoding(), request.dataClassification(), fingerprint, dekName
+                    resolved.keyUse().algorithm(), request.encoding(), request.dataClassification(), fingerprint, dekName,
+                    resolved.keyUse()
             );
             if (named) {
                 dekPolicyService.stampWindow(record, java.time.OffsetDateTime.now());
@@ -197,6 +203,7 @@ public class EncryptionService {
                             "dek_name '" + dekName + "' is owned by app '" + record.getAppId()
                                     + "' -- request an encrypt grant before reusing it");
                 }
+                keyUseService.check(record.getKeyUse(), KeyUse.DATA, appId, "dek_name '" + dekName + "'", "encrypt");
                 checkClassificationMatch(dekName, record.getDataClassification(), dataClassification);
                 if (crossApp) {
                     // A dek_name-level grant answers WHICH key the grantee may touch;
@@ -238,12 +245,15 @@ public class EncryptionService {
                     dek = kekClient.unwrapDek(edekBytes, kekName, record.getKekVersion());
                     dekCache.set(edekIdStr, dek, record.getDataClassification());
                 }
-                return new ResolvedDek(record.getEdekId(), dek, record.getKekVersion(), kekName, null, true, record.getAppId());
+                return new ResolvedDek(record.getEdekId(), dek, record.getKekVersion(), kekName, null, true, record.getAppId(),
+                        record.getKeyUse());
             }
         }
 
         classificationGovernance.checkFirstMintClassification(appId, dekName, dataClassification);
         dekNameRegistration.checkRegistered(appId, dekName);
+        KeyUse keyUse = keyUseService.registered(appId, dekName);
+        keyUseService.check(keyUse, KeyUse.DATA, appId, "dek_name '" + dekName + "'", "encrypt");
         byte[] dek = DekManager.generateDek();
         String kekName = kekRegistryService.resolve(appId, dekName, dataClassification);
         KekClient.WrapResult wrapResult = kekClient.wrapDek(dek, kekName);
@@ -252,7 +262,7 @@ public class EncryptionService {
             dekCache.set(edekId.toString(), dek, dataClassification);
         }
         return new ResolvedDek(edekId, dek, wrapResult.kekVersion(), kekName,
-                Base64.getEncoder().encodeToString(wrapResult.edekBytes()), false, appId);
+                Base64.getEncoder().encodeToString(wrapResult.edekBytes()), false, appId, keyUse);
     }
 
     /** One dek_name is bound to exactly one data_classification -- reject only on an explicit, non-blank conflict; a blank side is a no-op (informational field stays as the other side already has it). */

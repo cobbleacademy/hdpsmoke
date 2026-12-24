@@ -38,7 +38,7 @@ public class DekAvailabilityGuard {
     public ApiException missing(UUID edekId) {
         return historyRepository.findById(edekId)
                 .<ApiException>map(h -> h.isDestroyed() ? KeyGoneException.destroyed() : KeyGoneException.retired())
-                .orElseGet(() -> new ApiException(HttpStatus.NOT_FOUND, "EDEK not found"));
+                .orElseGet(() -> new ApiException(HttpStatus.NOT_FOUND, "edek_not_found", "EDEK not found"));
     }
 
     /** Throws 410 when this hot row's DEK may no longer be used. */
@@ -59,13 +59,18 @@ public class DekAvailabilityGuard {
         }
     }
 
+    /** Whether this DEK was made before its name got an expiry_mode, which then never applies to it. */
+    static boolean exemptFromExpiry(EdekRecord record, DekPolicy policy) {
+        return policy.expiryEffectiveAt() != null && record.getCreatedAt() != null
+                && record.getCreatedAt().isBefore(policy.expiryEffectiveAt());
+    }
+
     /** Whether a rotated row is due for retirement under its policy. */
     static boolean isPastGrace(EdekRecord record, DekPolicy policy, OffsetDateTime now) {
         if (policy.expiry() == null || policy.legalHold()) {
             return false;
         }
-        if (policy.expiryEffectiveAt() != null && record.getCreatedAt() != null
-                && record.getCreatedAt().isBefore(policy.expiryEffectiveAt())) {
+        if (exemptFromExpiry(record, policy)) {
             return false;
         }
         OffsetDateTime lifeEnd = record.lifeEnd();
