@@ -16,7 +16,7 @@ public class KeyGoneException extends ApiException {
     private final String error;
 
     public KeyGoneException(String error, String message) {
-        super(HttpStatus.GONE, message);
+        super(HttpStatus.GONE, error, message);
         this.error = error;
     }
 

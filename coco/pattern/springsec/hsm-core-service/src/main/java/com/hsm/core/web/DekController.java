@@ -52,6 +52,7 @@ public class DekController {
             HttpServletRequest request
     ) {
         String callerIp = request.getRemoteAddr();
-        return dekUnwrapService.unwrap(body, caller.appId(), caller.sub(), caller.scopes(), callerIp);
+        return dekUnwrapService.unwrap(body, caller.appId(), caller.sub(), caller.scopes(), callerIp,
+                ResponseDetailResolver.resolve(request) == ResponseViews.Full.class);
     }
 }

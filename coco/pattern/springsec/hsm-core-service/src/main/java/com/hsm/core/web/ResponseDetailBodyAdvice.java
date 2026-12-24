@@ -5,6 +5,7 @@ import com.hsm.core.dto.BatchDecryptResponse;
 import com.hsm.core.dto.BatchEncryptResponse;
 import com.hsm.core.dto.DecryptResponse;
 import com.hsm.core.dto.DekIssueResponse;
+import com.hsm.core.dto.DekUnwrapResponse;
 import com.hsm.core.dto.EncryptResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.core.MethodParameter;
@@ -26,7 +27,8 @@ import java.util.Set;
 
 /**
  * Selects ResponseViews.Minimal vs Full per-request via the X-Response-Detail
- * header for /encrypt and /decrypt responses (single and batch) -- see
+ * header for /encrypt and /decrypt responses (single and batch), /dek/issue and
+ * /dek/unwrap -- see
  * ResponseViews and ResponseDetailResolver.
  *
  * <p>Spring's own {@code JsonViewResponseBodyAdvice} does the same job, but
@@ -52,7 +54,7 @@ import java.util.Set;
  * it's available even though {@code determineWriteHints}'s own parameters
  * don't include the request.
  *
- * <p>{@code supports()} is deliberately scoped to exactly the four response
+ * <p>{@code supports()} is deliberately scoped to exactly the response
  * types below, not left unconditional -- Jackson 3's
  * {@code MapperFeature.DEFAULT_VIEW_INCLUSION} defaults to {@code false}
  * (unlike Jackson 2's {@code true}), so having ANY view active at all hides
@@ -67,7 +69,7 @@ public class ResponseDetailBodyAdvice implements ResponseBodyAdvice<Object> {
 
     private static final Set<Class<?>> VIEWED_TYPES =
             Set.of(EncryptResponse.class, DecryptResponse.class, BatchEncryptResponse.class, BatchDecryptResponse.class,
-                    DekIssueResponse.class);
+                    DekIssueResponse.class, DekUnwrapResponse.class);
 
     @Override
     public boolean supports(MethodParameter returnType, Class<? extends HttpMessageConverter<?>> converterType) {

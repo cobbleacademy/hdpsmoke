@@ -342,10 +342,11 @@ public class AdminController {
             @Valid @RequestBody KekRegistryEntryRequest body, @AuthenticationPrincipal AuthenticatedCaller caller) {
         KekRegistryEntry entry = kekRegistryService.addOrUpdateEntry(body.appId(), body.dekName(), body.dataClassification(), body.kekName(),
                 new KekRegistryService.DekPolicyInput(body.rotationPolicy(), body.rotationPeriod(), body.strict(),
-                        body.graceDays(), body.expiryMode(), body.escrowRetentionDays()));
+                        body.graceDays(), body.expiryMode(), body.escrowRetentionDays()),
+                body.keyUse());
         auditLogger.log("kek_registry_entry_added", "app_id", caller.appId(), "sub", caller.sub(),
                 "target_app_id", body.appId(), "dek_name", entry.getDekName(), "data_classification", entry.getDataClassification(),
-                "kek_name", entry.getKekName(), "rotation_policy", entry.getRotationPolicy(),
+                "kek_name", entry.getKekName(), "key_use", entry.getKeyUse(), "rotation_policy", entry.getRotationPolicy(),
                 "rotation_period", entry.getRotationPeriod(), "strict", entry.isStrictWindow(),
                 "grace_days", entry.getGraceDays(), "expiry_mode", entry.getExpiryMode(),
                 "escrow_retention_days", entry.getEscrowRetentionDays(), "status", "success");
@@ -406,7 +407,7 @@ public class AdminController {
             return new EdekMetadataResponse(h.getEdekId(), h.getAppId(), h.getDataClassification(), null, null,
                     h.getKekName(), null, com.hsm.core.model.RotationStatus.ROTATED, h.getDekName(), null,
                     h.getCreatedAt(), h.getRotatedAt(), h.getValidFrom(), h.getValidUntil(), null,
-                    h.getStatus(), h.getRetiredAt(), h.getEscrowUntil());
+                    h.getStatus(), h.getRetiredAt(), h.getEscrowUntil(), h.getKeyUse());
         }
 
         auditLogger.log("edek_metadata_viewed", "app_id", caller.appId(), "sub", caller.sub(),
@@ -417,7 +418,7 @@ public class AdminController {
                 record.getAlgorithm(), record.getEncoding(), record.getKekName(), record.getKekVersion(),
                 record.getRotationStatus(), record.getDekName(), record.getCurrentDekName(),
                 record.getCreatedAt(), record.getRotatedAt(), record.getValidFrom(), record.getValidUntil(),
-                record.getReactivatedUntil(), null, null, null);
+                record.getReactivatedUntil(), null, null, null, record.getKeyUse().wire());
     }
 
     /**
