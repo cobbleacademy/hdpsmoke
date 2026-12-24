@@ -1,7 +1,7 @@
 # An expert-determination profile whose tokens change every calendar quarter
 # (java/docs/DEIDENTIFICATION.md sections 4.8, 4.9 and 7.2). The token key is named,
 # not pinned: deid-giftcard-lumen-tok is registered in kek_registry with
-#   rotation_policy: calendar, rotation_period: P3M, strict: true
+#   key_use: token, rotation_policy: calendar, rotation_period: P3M, strict: true
 # so each run uses the current quarter's DEK and the manifest records its edek_id.
 # A name that rotates by age is refused: tokens must not change mid-window.
 #
