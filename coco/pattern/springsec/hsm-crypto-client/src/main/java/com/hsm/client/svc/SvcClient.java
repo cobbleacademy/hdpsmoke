@@ -1,5 +1,6 @@
 package com.hsm.client.svc;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import com.hsm.crypto.TransportWrapper;
@@ -127,8 +128,16 @@ public class SvcClient {
         return builder.build();
     }
 
-    /** name is optional -- see SvcConfig's javadoc / ClientProperties.Db.ColumnMapping.dekName's javadoc for what it does. */
-    public record IssueItem(String key, String dataClassification, String name) {
+    /**
+     * name is optional -- see SvcConfig's javadoc / ClientProperties.Db.ColumnMapping.dekName's javadoc for what it does.
+     * keyUse (V17: data, token or surrogate) is what the DEK will be used for; hsm-core refuses a DEK of another use,
+     * and takes null as data. Left out of the JSON when null: API v2 of an hsm-core older than V17 rejects the field.
+     */
+    public record IssueItem(String key, String dataClassification, String name,
+                            @JsonInclude(JsonInclude.Include.NON_NULL) String keyUse) {
+        public IssueItem(String key, String dataClassification, String name) {
+            this(key, dataClassification, name, null);
+        }
     }
 
     /**
@@ -142,20 +151,34 @@ public class SvcClient {
      * has the full story) the same round this field was added here.
      */
     public record IssueResult(String key, String status, UUID edekId, String wrappedDekB64, String ownerAppId, String detail,
-                              boolean reused, String rotationPolicy, String validUntil) {
+                              boolean reused, String rotationPolicy, String validUntil, String errorCode, String keyUse,
+                              String algorithm, String dataClassification, String kekVersion, String expiryMode,
+                              Integer graceDays) {
 
-        /** Without the named DEK's policy fields (an older hsm-core, or an unnamed DEK). */
+        /** Without the full-detail fields ({@link #issueWithPolicy} asks for them). */
         public IssueResult(String key, String status, UUID edekId, String wrappedDekB64, String ownerAppId, String detail,
                            boolean reused) {
-            this(key, status, edekId, wrappedDekB64, ownerAppId, detail, reused, null, null);
+            this(key, status, edekId, wrappedDekB64, ownerAppId, detail, reused, null, null, null, null, null, null, null, null, null);
         }
     }
 
-    public record UnwrapItem(String key, UUID edekId) {
+    /** keyUse as on {@link IssueItem}, except that null means no check. */
+    public record UnwrapItem(String key, UUID edekId, @JsonInclude(JsonInclude.Include.NON_NULL) String keyUse) {
+        public UnwrapItem(String key, UUID edekId) {
+            this(key, edekId, null);
+        }
     }
 
     /** ownerAppId is the record's permanent owner -- required as the AES-GCM AAD for local decrypt; see IssueResult's javadoc for the identical reasoning on the encrypt side. */
-    public record UnwrapResult(String key, String status, UUID edekId, String wrappedDekB64, String ownerAppId, String detail) {
+    public record UnwrapResult(String key, String status, UUID edekId, String wrappedDekB64, String ownerAppId, String detail,
+                               String errorCode, String keyUse, String algorithm, String dataClassification,
+                               String kekVersion, String dekName, String rotationPolicy, String validUntil,
+                               String expiryMode, Integer graceDays) {
+
+        /** Without the full-detail fields ({@link #unwrapWithPolicy} asks for them). */
+        public UnwrapResult(String key, String status, UUID edekId, String wrappedDekB64, String ownerAppId, String detail) {
+            this(key, status, edekId, wrappedDekB64, ownerAppId, detail, null, null, null, null, null, null, null, null, null, null);
+        }
     }
 
     private record ItemsRequest<T>(List<T> items) {
@@ -170,8 +193,8 @@ public class SvcClient {
 
     /**
      * {@link #issue}, asking hsm-core for each named DEK's rotation policy and window
-     * end too ({@code X-Response-Detail: full}). An hsm-core older than V16 leaves
-     * {@link IssueResult#rotationPolicy()} null.
+     * end too, and from V17 its key use, algorithm, expiry and an error code
+     * ({@code X-Response-Detail: full}). An older hsm-core leaves them null.
      */
     public List<IssueResult> issueWithPolicy(List<IssueItem> items) {
         return post("/dek/issue", new ItemsRequest<>(items), IssueResult.class, true);
@@ -179,6 +202,11 @@ public class SvcClient {
 
     public List<UnwrapResult> unwrap(List<UnwrapItem> items) {
         return post("/dek/unwrap", new ItemsRequest<>(items), UnwrapResult.class, false);
+    }
+
+    /** {@link #unwrap} with the same full-detail fields as {@link #issueWithPolicy}; null from an hsm-core older than V17. */
+    public List<UnwrapResult> unwrapWithPolicy(List<UnwrapItem> items) {
+        return post("/dek/unwrap", new ItemsRequest<>(items), UnwrapResult.class, true);
     }
 
     private <T, R> List<R> post(String path, ItemsRequest<T> body, Class<R> resultType, boolean fullDetail) {

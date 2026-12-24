@@ -270,12 +270,44 @@ public class HsmCryptoClient implements AutoCloseable {
      * DEK in the answer is discarded; use {@link #unwrapDek} for the key itself.
      */
     public NamedDek currentNamedDek(String dekName) {
+        return currentNamedDek(dekName, null);
+    }
+
+    /** {@link #currentNamedDek(String)} for a key of one use (data, token or surrogate): hsm-core refuses any other. */
+    public NamedDek currentNamedDek(String dekName, String keyUse) {
         checkOpen();
-        SvcClient.IssueResult r = svcClient.issueWithPolicy(List.of(new SvcClient.IssueItem("named-dek", null, dekName))).get(0);
+        SvcClient.IssueResult r = svcClient.issueWithPolicy(List.of(new SvcClient.IssueItem("named-dek", null, dekName, keyUse))).get(0);
         if (!"success".equals(r.status())) {
             throw new HsmCryptoClientException("dek/issue failed for '" + dekName + "': " + r.detail());
         }
         return new NamedDek(dekName, r.edekId(), r.ownerAppId(), r.rotationPolicy(), r.validUntil());
+    }
+
+    /**
+     * What hsm-core says about a DEK (V17). keyUse is null from an older hsm-core;
+     * expiryMode is null when nothing will retire this DEK.
+     */
+    public record KeyInfo(UUID edekId, String keyUse, String dekName, String rotationPolicy, String validUntil,
+                          String expiryMode, Integer graceDays) {
+    }
+
+    /**
+     * Checks that {@code edekId} can be used as {@code keyUse} (data, token or surrogate)
+     * and returns its details. Throws when it can't, or {@link KeyGoneException} when it
+     * has been retired. One /dek/unwrap call; the wrapped DEK in the answer is discarded.
+     */
+    public KeyInfo keyInfo(UUID edekId, String keyUse) {
+        checkOpen();
+        SvcClient.UnwrapResult r = svcClient.unwrapWithPolicy(List.of(new SvcClient.UnwrapItem("key-info", edekId, keyUse))).get(0);
+        if (!"success".equals(r.status())) {
+            throw unwrapFailed(r.detail());
+        }
+        return new KeyInfo(edekId, r.keyUse(), r.dekName(), r.rotationPolicy(), r.validUntil(), r.expiryMode(), r.graceDays());
+    }
+
+    private static HsmCryptoClientException unwrapFailed(String detail) {
+        KeyGoneException gone = KeyGoneException.fromDetail(detail);
+        return gone != null ? gone : new HsmCryptoClientException("dek/unwrap failed: " + detail);
     }
 
     /**
@@ -295,8 +327,7 @@ public class HsmCryptoClient implements AutoCloseable {
         List<SvcClient.UnwrapResult> results = svcClient.unwrap(List.of(new SvcClient.UnwrapItem("decrypt", edekId)));
         SvcClient.UnwrapResult result = results.get(0);
         if (!"success".equals(result.status())) {
-            KeyGoneException gone = KeyGoneException.fromDetail(result.detail());
-            throw gone != null ? gone : new HsmCryptoClientException("dek/unwrap failed: " + result.detail());
+            throw unwrapFailed(result.detail());
         }
         byte[] dek = TransportWrapper.unwrap(Base64.getDecoder().decode(result.wrappedDekB64()), privateKey);
         return new CachedUnwrappedDek(result.ownerAppId(), dek);
