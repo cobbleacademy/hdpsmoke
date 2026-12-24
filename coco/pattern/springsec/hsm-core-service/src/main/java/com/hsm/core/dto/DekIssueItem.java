@@ -13,11 +13,15 @@ import jakarta.validation.constraints.Size;
  * a fresh DEK for this item (today's default, DEK-per-item). Set -&gt; reuse the
  * current DEK for (appId, name) if one already exists, same semantics as
  * EncryptRequest.dekName.
+ *
+ * <p>{@code keyUse} (V17, optional): what the caller will use the DEK for -- data
+ * (the default when left out), token or surrogate. A DEK of another use is refused.
  */
 public record DekIssueItem(
         @NotBlank @Size(max = 256) String key,
         String dataClassification,
-        @Size(max = 256) String name
+        @Size(max = 256) String name,
+        @Size(max = 16) String keyUse
 ) {
     public DekIssueItem {
         // A blank (not just null) name must normalize to real null -- see
@@ -27,5 +31,9 @@ public record DekIssueItem(
         if (name != null && name.isBlank()) {
             name = null;
         }
+    }
+
+    public DekIssueItem(String key, String dataClassification, String name) {
+        this(key, dataClassification, name, null);
     }
 }

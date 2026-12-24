@@ -31,24 +31,28 @@ public record DekIssueResultItem(
         @JsonView(ResponseViews.Minimal.class) String ownerAppId,
         @JsonView(ResponseViews.Minimal.class) String detail,
         @JsonView(ResponseViews.Minimal.class) boolean reused,
-        // V16, named items only (null otherwise): the name's rotation policy (age,
-        // none or calendar) and, for calendar names, when this DEK's window ends.
-        // Lets a deid run refuse an age-rotated token key and record its window.
-        // Full view only (X-Response-Detail: full): clients built before V16 map
-        // this item strictly and would fail on fields they don't know.
+        // Full view only (X-Response-Detail: full): clients built before V16 map this
+        // item strictly and would fail on fields they don't know. errorCode is set on an
+        // error, the rest on a success; see DekDetails for when one is null.
+        @JsonView(ResponseViews.Full.class) String errorCode,
+        @JsonView(ResponseViews.Full.class) String keyUse,
+        @JsonView(ResponseViews.Full.class) String algorithm,
+        @JsonView(ResponseViews.Full.class) String dataClassification,
+        @JsonView(ResponseViews.Full.class) String kekVersion,
         @JsonView(ResponseViews.Full.class) String rotationPolicy,
-        @JsonView(ResponseViews.Full.class) OffsetDateTime validUntil
+        @JsonView(ResponseViews.Full.class) OffsetDateTime validUntil,
+        @JsonView(ResponseViews.Full.class) String expiryMode,
+        @JsonView(ResponseViews.Full.class) Integer graceDays
 ) {
-    public static DekIssueResultItem success(String key, UUID edekId, String wrappedDekB64, String ownerAppId, boolean reused) {
-        return new DekIssueResultItem(key, "success", edekId, wrappedDekB64, ownerAppId, null, reused, null, null);
+    public static DekIssueResultItem success(String key, UUID edekId, String wrappedDekB64, String ownerAppId,
+                                             boolean reused, DekDetails d) {
+        return new DekIssueResultItem(key, "success", edekId, wrappedDekB64, ownerAppId, null, reused, null,
+                d.keyUse(), d.algorithm(), d.dataClassification(), d.kekVersion(), d.rotationPolicy(), d.validUntil(),
+                d.expiryMode(), d.graceDays());
     }
 
-    /** This result with a named DEK's policy and window filled in. */
-    public DekIssueResultItem withPolicy(String rotationPolicy, OffsetDateTime validUntil) {
-        return new DekIssueResultItem(key, status, edekId, wrappedDekB64, ownerAppId, detail, reused, rotationPolicy, validUntil);
-    }
-
-    public static DekIssueResultItem error(String key, String detail) {
-        return new DekIssueResultItem(key, "error", null, null, null, detail, false, null, null);
+    public static DekIssueResultItem error(String key, String errorCode, String detail) {
+        return new DekIssueResultItem(key, "error", null, null, null, detail, false, errorCode,
+                null, null, null, null, null, null, null, null);
     }
 }

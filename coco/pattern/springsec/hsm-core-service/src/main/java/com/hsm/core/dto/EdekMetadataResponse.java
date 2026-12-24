@@ -33,6 +33,8 @@ public record EdekMetadataResponse(
         OffsetDateTime reactivatedUntil,
         String retirementStatus,
         OffsetDateTime retiredAt,
-        OffsetDateTime escrowUntil
+        OffsetDateTime escrowUntil,
+        // V17: data, token or surrogate.
+        String keyUse
 ) {
 }

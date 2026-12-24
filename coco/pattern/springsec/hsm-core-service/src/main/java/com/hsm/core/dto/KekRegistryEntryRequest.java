@@ -14,6 +14,8 @@ import jakarta.validation.constraints.NotBlank;
  * @param graceDays           days a rotated DEK still decrypts (default 30)
  * @param expiryMode          none (default) | shred | escrow (needs break-glass)
  * @param escrowRetentionDays escrow only: days the break-glass copy is kept
+ * @param keyUse              data (default) | token | surrogate (V17); a dek_name row only, fixed once
+ *                            the name has a DEK
  */
 public record KekRegistryEntryRequest(
         @NotBlank String appId,
@@ -25,6 +27,7 @@ public record KekRegistryEntryRequest(
         Boolean strict,
         Integer graceDays,
         String expiryMode,
-        Integer escrowRetentionDays
+        Integer escrowRetentionDays,
+        String keyUse
 ) {
 }
