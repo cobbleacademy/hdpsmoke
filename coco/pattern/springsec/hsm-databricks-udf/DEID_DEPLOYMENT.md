@@ -292,7 +292,9 @@ GRANT SELECT, INSERT ON deid_surrogate TO deid_export;
 | Token key, one per vendor (`tokenize`, `fpe`, `siv`) | `deid-<app>-<vendor>-tok` | The profile: `token-key-edek-id`, or name it with `token-key-dek-name` |
 | Surrogate-table key, one per data owner | `deid-<app>-surrogate` | The job: `--surrogate-key-edek-id` |
 
-Run the init-key job once per key (edit `--name`):
+First register each name in hsm-core (`POST /admin/kek-registry`) with `key_use`
+`token` or `surrogate` (java/docs/ADMIN_OPERATIONS.md "Key use per `dek_name`"); the job
+is refused otherwise. Then run the init-key job once per key (edit `--name`):
 [`jobs/deid-init-key.json`](jobs/deid-init-key.json) for `STATIC` auth, or
 [`jobs/deid-init-key-jwt.json`](jobs/deid-init-key-jwt.json) for
 `SELF_SIGNED_JWT` (`--hsm-signing-key-key` instead of `--hsm-token-key`; the
@@ -301,8 +303,8 @@ rest is the same). The run output prints `{"edek_id": "…", "owner_app_id": "�
 job's `--deid.init-key` work here too: they're the same named DEKs.
 
 A profile with `token-key-dek-name` needs no edek_id: each run takes the name's
-current DEK, so the name must be registered in hsm-core with `rotation_policy`
-`none` or `calendar` (java/docs/DEIDENTIFICATION.md section 7), and the job's app
+current DEK, so the name must be registered in hsm-core with `key_use`
+`token` and `rotation_policy` `none` or `calendar` (java/docs/DEIDENTIFICATION.md section 7), and the job's app
 needs `dek_issue` as well as `dek_unwrap`. `fpe` and `siv` use `cryptography`'s
 AES-ECB and AES-SIV; the wheel already requires `cryptography>=42`.
 
@@ -595,7 +597,8 @@ JOB = ["--profile", "/Volumes/<catalog>/deid_test/deid/profiles/surrogate.yml",
 ```
 
 ```python
-# cell 3: the first call to hsm-core (TLS, V2, auth); creates the key or reuses it
+# cell 3: the first call to hsm-core (TLS, V2, auth); creates the key or reuses it.
+# Register deid-test-surrogate with key_use surrogate first (section 7).
 cli.run(["--init-key", "--name", "deid-test-surrogate"] + HSM)   # 0, and prints {"edek_id": …}
 ```
 
