@@ -296,6 +296,13 @@ hsm:
   # warning at start-up. See DekNameRegistrationService and ADMIN_OPERATIONS.md.
   dek-name-registration:
     mode: ${DEK_NAME_REGISTRATION_MODE:shadow}
+  # May a DEK be used for something other than its key_use (data, token or surrogate;
+  # V17, set with POST /admin/kek-registry)? off: no check. warn: log + audit
+  # key_use_check status=mismatch_warn_mode, allow. enforce: refuse with 422 (on
+  # /dek/issue and /dek/unwrap, that item only). /decrypt is never checked. Every DEK from
+  # before V17 is a data key, so enforce changes nothing for existing callers.
+  key-use:
+    mode: ${KEY_USE_MODE:enforce}
   redis:
     url: ${REDIS_URL:}
   dek-cache:
